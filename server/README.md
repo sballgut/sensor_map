@@ -118,7 +118,7 @@ python api.py --host 127.0.0.1 --port 8080 --data data
 
 아래 API는 `Authorization: Bearer ADMIN_TOKEN`이 필요합니다.
 
-- `GET /v1/admin/candidates`: 후보 요약 목록.
+- `GET /v1/admin/candidates`는 최근 제출 순으로 후보 목록을 반환합니다. 각 행의 `title`과 `destination_id`는 제출 시 저장한 값이며 이름 없는 기존 제출은 두 필드 모두 null입니다.
 - `GET /v1/admin/candidates/{id}`: 제출 근거·사진 참조·전체 검토 이력.
 - `POST /v1/admin/candidates/{id}`: `{status,reason}`. 사유 필수.
 - 정상 흐름: submitted → under_review → approved 또는 rejected.

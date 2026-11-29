@@ -85,6 +85,8 @@ class ContractTest(unittest.TestCase):
 
         rows = self.api.route("GET", "/v1/admin/candidates", admin_auth)["candidates"]
         self.assertEqual([(row["candidate_id"], row["status"]) for row in rows], [(cid, "approved")])
+        self.assertIsNone(rows[0]["title"])
+        self.assertIsNone(rows[0]["destination_id"])
         detail = self.api.route("GET", admin_path, admin_auth)
         self.assertEqual(detail["payload"], submission)
         self.assertEqual([review["new_status"] for review in detail["reviews"]],

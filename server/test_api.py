@@ -105,7 +105,11 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.store.list_candidates(), [])
         first = submit(body)
         self.assertEqual(first, submit(dict(body, description="")))
-        self.assertEqual(len(self.store.list_candidates()), 1)
+        listing = self.app.route("GET", "/v1/admin/candidates", "Bearer administrator-secret")
+        self.assertEqual(len(listing["candidates"]), 1)
+        summary = listing["candidates"][0]
+        self.assertEqual(summary, dict(first, session_id="s1", title="Campus walk",
+                                       destination_id="way/1", created_ms=summary["created_ms"]))
         with self.assertRaises(ApiError) as err:
             submit(dict(body, title="Another walk"))
         self.assertEqual(err.exception.status, 409)

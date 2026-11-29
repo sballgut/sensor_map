@@ -43,7 +43,18 @@ async function observations(older){
 }
 el('latest').onclick=()=>observations(false);
 el('older').onclick=()=>observations(true);
-async function list(){const data=await request('/v1/admin/candidates');el('list').replaceChildren();for(const item of data.candidates){const button=document.createElement('button');button.textContent=item.status+' · '+item.session_id+' · '+item.candidate_id;button.onclick=()=>act(()=>detail(item.candidate_id));el('list').append(button)}}
+async function list(){
+    const data = await request('/v1/admin/candidates');
+    const container = el('list');
+    container.replaceChildren();
+    for (const item of data.candidates){
+        const button = document.createElement('button');
+        const label = item.title ? [item.title, item.destination_id] : ['이름 없는 제출', item.session_id];
+        button.textContent = [...label, item.status, item.candidate_id].join(' · ');
+        button.onclick = () => act(() => detail(item.candidate_id));
+        container.append(button);
+    }
+}
 async function detail(id){selected=id;const data=await request('/v1/admin/candidates/'+encodeURIComponent(id));el('detail').textContent=JSON.stringify(data,null,2);el('actions').replaceChildren();const actions={submitted:['under_review','withdrawn'],under_review:['approved','rejected','withdrawn'],approved:['withdrawn'],rejected:['under_review','withdrawn'],published:['withdrawn'],withdrawn:[]};for(const state of actions[data.status]||[]){const button=document.createElement('button');button.textContent={under_review:'검토 시작',approved:'승인',rejected:'거절',withdrawn:'철회'}[state];button.onclick=()=>act(async()=>{await request('/v1/admin/candidates/'+encodeURIComponent(selected),{status:state,reason:el('reason').value});await detail(selected);await list()});el('actions').append(button)}}
 el('load').onclick=()=>act(list);
 el('publish').onclick=()=>act(async()=>{const data=await request('/v1/admin/releases',{version:el('version').value,compatibility:1,source_dir:el('source').value,candidate_ids:el('candidates').value.split(',').map(s=>s.trim()).filter(Boolean)});el('release').textContent=JSON.stringify(data,null,2);await list()});

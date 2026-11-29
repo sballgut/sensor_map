@@ -257,8 +257,15 @@ class Store:
 
     def list_candidates(self):
         with self.lock:
-            return [{"candidate_id": r[0], "session_id": r[1], "status": r[2], "created_ms": r[3]}
-                    for r in self.db.execute("SELECT candidate_id,session_id,status,created_ms FROM candidates ORDER BY created_ms DESC")]
+            rows = self.db.execute("""
+                SELECT candidate_id, session_id, status, created_ms,
+                       json_extract(payload, '$.title') AS title,
+                       CASE WHEN json_extract(payload, '$.title') IS NOT NULL
+                            THEN json_extract(payload, '$.destination_id') END AS destination_id
+                FROM candidates
+                ORDER BY created_ms DESC, rowid DESC
+            """)
+            return [dict(row) for row in rows]
 
     def detail(self, cid):
         with self.lock:
