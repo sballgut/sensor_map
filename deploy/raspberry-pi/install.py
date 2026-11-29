@@ -16,7 +16,7 @@ APP = Path('/opt/sensorae-server')
 DATA = Path('/var/lib/sensorae-server')
 ENV = Path('/etc/sensorae-server.env')
 UNIT = Path('/etc/systemd/system/sensorae-server.service')
-RUNTIME_FILES = ('api.py', 'scan_windows.py', 'admin.html')
+RUNTIME_FILES = ('api.py', 'scan_windows.py', 'shared_routes.py', 'admin.html')
 
 def run(*args):
     subprocess.run(args, check=True)
@@ -40,7 +40,7 @@ def main():
     for path in (APP, DATA, ENV, UNIT):
         if path.exists() or path.is_symlink():
             raise RuntimeError('Existing path preserved; do not reinstall over it: ' + str(path))
-    for path in [*(SERVER/name for name in (*RUNTIME_FILES, 'test_api.py', 'test_scan_windows.py', 'test_contract.py')),
+    for path in [*(SERVER/name for name in (*RUNTIME_FILES, 'test_api.py', 'test_scan_windows.py', 'test_contract.py', 'test_shared_routes.py')),
                  ROOT/'sensorae-server.service']:
         if not path.is_file():
             raise RuntimeError('Package file missing: ' + str(path))

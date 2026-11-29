@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, unquote
 
 import scan_windows
+from shared_routes import Campus
 
 
 class ApiError(Exception):
@@ -123,6 +124,10 @@ class Store:
         CREATE TABLE IF NOT EXISTS reviews(id INTEGER PRIMARY KEY, candidate_id TEXT NOT NULL,
           old_status TEXT, new_status TEXT NOT NULL, reason TEXT NOT NULL, actor TEXT NOT NULL,
           at_ms INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS routes(route_id TEXT PRIMARY KEY, candidate_id TEXT NOT NULL
+          REFERENCES candidates(candidate_id), status TEXT NOT NULL, detail TEXT NOT NULL,
+          created_ms INTEGER NOT NULL, updated_ms INTEGER NOT NULL, last_reason TEXT);
+        CREATE UNIQUE INDEX IF NOT EXISTS active_candidate_route ON routes(candidate_id) WHERE status='active';
         CREATE TABLE IF NOT EXISTS releases(version TEXT PRIMARY KEY, manifest TEXT NOT NULL,
           candidate_ids TEXT NOT NULL, created_ms INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -291,10 +296,103 @@ class Store:
             if status not in allowed[current]:
                 raise ApiError(409, "invalid candidate transition")
             self.db.execute("UPDATE candidates SET status=? WHERE candidate_id=?", (status, cid))
+            if status == "withdrawn":
+                self.db.execute("UPDATE routes SET status='withdrawn',updated_ms=?,last_reason=? "
+                                "WHERE candidate_id=? AND status!='withdrawn'", (now(), reason, cid))
             self.db.execute("INSERT INTO reviews(candidate_id,old_status,new_status,reason,actor,at_ms) VALUES(?,?,?,?,?,?)",
                             (cid, current, status, reason, "admin", now()))
             return {"candidate_id": cid, "status": status,
                     "deployment_action_required": current == "published" and status == "withdrawn"}
+
+    def campus(self, version):
+        try:
+            return Campus(self.root / version)
+        except (OSError, KeyError, ValueError, TypeError, OverflowError) as exc:
+            raise ApiError(409, "published campus map is unavailable or invalid") from exc
+
+    def create_route(self, body):
+        cid = text(body.get("candidate_id"), "candidate_id")
+        with self.lock, self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            candidate = self.detail(cid)
+            if candidate["status"] not in ("approved", "published"):
+                raise ApiError(409, "candidate must be approved")
+            prior = self.db.execute("SELECT detail FROM routes WHERE candidate_id=? AND status='active'",
+                                    (cid,)).fetchone()
+            if prior:
+                route = json.loads(prior["detail"])
+            else:
+                kind = body.get("kind")
+                if kind not in ("graph", "polyline"):
+                    raise ValueError("kind must be graph or polyline")
+                field = "node_ids" if kind == "graph" else "polyline"
+                if ("polyline" if kind == "graph" else "node_ids") in body:
+                    raise ValueError("supply only the geometry for the selected kind")
+                label = text(body.get("start_label"), "start_label", 100)
+                title = text(body.get("title", candidate["payload"].get("title")), "title", 100)
+                dest = text(body.get("destination_id", candidate["payload"].get("destination_id")), "destination_id")
+                note = body.get("note", "")
+                if not isinstance(note, str) or len(note) > 2000:
+                    raise ValueError("note must be a string up to 2000 characters")
+                release = self.db.execute("SELECT value FROM settings WHERE key='current_release'").fetchone()
+                if not release:
+                    raise ApiError(409, "publish a campus map before creating a route")
+                campus = self.campus(release[0])
+                if kind == "graph" and text(body.get("map_version"), "map_version") != campus.version:
+                    raise ApiError(409, "map_version differs from current map")
+                points = body.get(field)
+                start, end, length = campus.geometry(kind, points, dest)
+                route = dict(route_id="r-" + uuid.uuid4().hex, kind=kind, title=title, destination_id=dest,
+                             schema_version=1, start_label=label, start=start, end=end, length_m=length,
+                             map_version=campus.version if kind == "graph" else None, note=note)
+                route[field] = points
+                stamp = now()
+                self.db.execute("INSERT INTO routes VALUES(?,?,'active',?,?,?,NULL)",
+                                (route["route_id"], cid, canonical(route), stamp, stamp))
+            response = {key: route[key] for key in ("route_id","kind","start_label","start","end","length_m")}
+            return dict(response, candidate_id=cid, status="active", created=prior is None)
+
+    def route_list(self):
+        with self.lock:
+            release = self.db.execute("SELECT value FROM settings WHERE key='current_release'").fetchone()
+            version = self.campus(release[0]).version if release else None
+            rows = self.db.execute("SELECT route_id,status,detail,created_ms FROM routes ORDER BY created_ms,route_id")
+            routes, withdrawn = [], []
+            for row in rows:
+                if row["status"] == "withdrawn":
+                    withdrawn.append(row["route_id"])
+                elif row["status"] == "active":
+                    detail = json.loads(row["detail"])
+                    keys = ("route_id","title","kind","destination_id","map_version","start_label","start","length_m")
+                    routes.append(dict({k: detail[k] for k in keys}, created_ms=row["created_ms"]))
+            return dict(current_map_version=version, routes=routes, withdrawn_route_ids=withdrawn)
+
+    def public_route(self, rid):
+        with self.lock:
+            row = self.db.execute("SELECT detail FROM routes WHERE route_id=? AND status='active'", (rid,)).fetchone()
+            if not row:
+                raise ApiError(404, "route not found")
+            return json.loads(row[0])
+
+    def recheck_routes(self, version):
+        rows = self.db.execute("SELECT route_id,detail FROM routes WHERE status='active' "
+                               "AND json_extract(detail,'$.kind')='graph'").fetchall()
+        kept, invalid = 0, []
+        if rows:
+            campus = self.campus(version)
+        for rid, payload in rows:
+            route = json.loads(payload)
+            try:
+                start, end, length = campus.geometry("graph", route["node_ids"], route["destination_id"])
+            except ValueError as exc:
+                self.db.execute("UPDATE routes SET status='needs_review',last_reason=?,updated_ms=? WHERE route_id=?",
+                                (str(exc), now(), rid))
+                invalid.append(rid)
+            else:
+                route.update(map_version=campus.version, start=start, end=end, length_m=length)
+                self.db.execute("UPDATE routes SET detail=?,updated_ms=? WHERE route_id=?", (canonical(route), now(), rid))
+                kept += 1
+        return dict(kept=kept, needs_review_route_ids=invalid)
 
     def publish(self, body):
         """Admin provides a local staging directory populated by B/C. No arbitrary URL downloads."""
@@ -332,6 +430,9 @@ class Store:
                                    "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)})
                 manifest = {"version": version, "compatibility": 1, "assets": assets}
                 (temp / "manifest.json").write_text(canonical(manifest), encoding="utf-8")
+                # Validate route dependencies before installing the immutable release directory.
+                if self.db.execute("SELECT 1 FROM routes WHERE status='active' AND json_extract(detail,'$.kind')='graph' LIMIT 1").fetchone():
+                    self.campus(temp.name)
                 temp.rename(self.root / version)
                 with self.db:
                     self.db.execute("INSERT INTO releases VALUES(?,?,?,?)", (version, canonical(manifest), canonical(candidate_ids), now()))
@@ -341,7 +442,8 @@ class Store:
                         self.db.execute("UPDATE candidates SET status='published' WHERE candidate_id=?", (cid,))
                         self.db.execute("INSERT INTO reviews(candidate_id,old_status,new_status,reason,actor,at_ms) VALUES(?,?,?,?,?,?)",
                                         (cid, "approved", "published", version, "admin", now()))
-                return manifest
+                    recheck = self.recheck_routes(version)
+                return dict(manifest, route_recheck=recheck)
             finally:
                 if temp.exists():
                     shutil.rmtree(temp)
@@ -370,7 +472,7 @@ class Store:
                     raise ApiError(409, "release integrity check failed")
             self.db.execute("INSERT OR REPLACE INTO settings VALUES('current_release',?)", (version,))
             self.db.execute("INSERT INTO deployment_history(version,action,reason,at_ms) VALUES(?,?,?,?)", (version, "rollback", body["reason"], now()))
-            return manifest
+            return dict(manifest, route_recheck=self.recheck_routes(version))
 
 
 def now():
@@ -401,6 +503,11 @@ class Application:
                 return self.store.observation_page(path.rsplit("/", 1)[1])
             if method == "GET" and path == "/v1/admin/candidates":
                 return {"candidates": self.store.list_candidates()}
+            if method == "POST" and path == "/v1/admin/routes":
+                try:
+                    return self.store.create_route(body or {})
+                except ValueError as exc:
+                    raise ApiError(400, str(exc)) from exc
             if path.startswith("/v1/admin/candidates/"):
                 cid = path.removeprefix("/v1/admin/candidates/")
                 if method == "GET":
@@ -411,6 +518,9 @@ class Application:
                 return self.store.publish(body or {})
             if method == "POST" and path == "/v1/admin/releases/rollback":
                 return self.store.rollback(body or {})
+        elif method == "GET" and (path == "/v1/routes" or path.startswith("/v1/routes/")):
+            self.authorize(token)
+            return self.store.route_list() if path == "/v1/routes" else self.store.public_route(path[len("/v1/routes/"):])
         elif method == "POST":
             self.authorize(token)
             if path == "/v1/observations/batch":

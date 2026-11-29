@@ -247,6 +247,7 @@ class ApiTests(unittest.TestCase):
             data = (self.directory / "releases" / "v1" / (asset["name"] + ".json")).read_bytes()
             self.assertEqual(hashlib.sha256(data).hexdigest(), asset["sha256"])
             self.assertEqual(len(data), asset["size"])
+        self.assertEqual(manifest.pop("route_recheck"), {"kept": 0, "needs_review_route_ids": []})
         self.assertEqual(manifest, self.store.current())
         with self.assertRaises(ApiError):
             self.store.publish(dict(version="v1", compatibility=1, source_dir=source))

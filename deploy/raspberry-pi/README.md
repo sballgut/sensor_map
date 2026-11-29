@@ -26,7 +26,7 @@ systemctl stop sensorae-server
 trap 'systemctl start sensorae-server' EXIT
 cp -a /var/lib/sensorae-server "$backup/data"
 cp -a /opt/sensorae-server "$backup/app"
-install -m 0644 server/api.py server/scan_windows.py server/admin.html /opt/sensorae-server/
+install -m 0644 server/api.py server/scan_windows.py server/shared_routes.py server/admin.html /opt/sensorae-server/
 systemctl start sensorae-server
 trap - EXIT
 SH
