@@ -54,7 +54,8 @@ def validate_record(record):
     if mode not in ("guidance", "collection", "evaluation"):
         raise ValueError("unknown mode")
     lat, lon = record.get("gps_lat"), record.get("gps_lon")
-    if mode == "guidance" and any(value is not None for key, value in record.items() if key.startswith("gps_")):
+    if mode == "guidance" and record.get("candidate_consent") is not True and any(
+            value is not None for key, value in record.items() if key.startswith("gps_")):
         raise ValueError("guidance must keep all GPS fields null")
     if (lat is None) != (lon is None):
         raise ValueError("GPS latitude and longitude must both be present or both null")
@@ -64,6 +65,44 @@ def validate_record(record):
         if not -90 <= lat <= 90 or not -180 <= lon <= 180:
             raise ValueError("GPS coordinates out of range")
     canonical(record)  # reject non-finite numbers anywhere in the payload
+
+
+def validate_gps_submission(body):
+    submission_id = text(body.get("client_submission_id"), "client_submission_id")
+    if str(uuid.UUID(submission_id)) != submission_id.lower():
+        raise ValueError("client_submission_id must be a hyphenated UUID")
+    text(body.get("title"), "title", 100)
+    for field in ("destination_id", "map_version"):
+        if not isinstance(body.get(field), str) or not body[field].strip():
+            raise ValueError(f"{field} is required")
+    description = body.get("description", "")
+    if not isinstance(description, str) or len(description) > 10000:
+        raise ValueError("description must be a string up to 10000 characters")
+    previous_time = body.get("consent_at_ms")
+    if type(previous_time) is not int or previous_time < 0:
+        raise ValueError("consent_at_ms must be a nonnegative integer")
+    points = body.get("position_estimates")
+    if not isinstance(points, list) or not 2 <= len(points) <= 5000:
+        raise ValueError("2..5000 GPS points required")
+    previous_segment = 0
+    for index, point in enumerate(points):
+        if not isinstance(point, dict) or point.get("source") != "gps":
+            raise ValueError("each point must have GPS source")
+        for field, low, high in (("latitude", -90, 90), ("longitude", -180, 180), ("uncertainty_m", 0, 50)):
+            value = point.get(field)
+            if type(value) not in (int, float) or not low <= value <= high:
+                raise ValueError(f"{field} out of range")
+        expected = "valid" if point["uncertainty_m"] <= 30 else "uncertain"
+        if point.get("status") != expected:
+            raise ValueError("status must match uncertainty_m")
+        timestamp, segment = point.get("utc_ms"), point.get("segment")
+        if type(timestamp) is not int or timestamp < previous_time:
+            raise ValueError("points must follow consent and be in time order")
+        if type(segment) is not int or segment < previous_segment or (index == 0 and segment != 0):
+            raise ValueError("segments must start at zero and never decrease")
+        if index and timestamp - previous_time > 10000 and segment == previous_segment:
+            raise ValueError("a gap over 10 seconds requires a new segment")
+        previous_time, previous_segment = timestamp, segment
 
 
 class Store:
@@ -159,13 +198,20 @@ class Store:
             submission_id = None
             if "client_submission_id" in body:
                 submission_id = text(body["client_submission_id"], "client_submission_id")
-            text(body.get("description"), "description", 10000)
             ids = body.get("evidence_record_ids")
-            if not isinstance(ids, list) or not 1 <= len(ids) <= 5000 or any(not isinstance(v, str) for v in ids):
-                raise ValueError("1..5000 evidence_record_ids required")
             estimates = body.get("position_estimates", body.get("estimates", []))
             if not isinstance(estimates, list) or len(estimates) > 5000 or any(not isinstance(v, dict) for v in estimates):
                 raise ValueError("position_estimates must contain at most 5000 objects")
+            gps_submission = any(key in body for key in ("title", "destination_id", "map_version", "consent_at_ms"))
+            if gps_submission or any(point.get("source") == "gps" for point in estimates):
+                validate_gps_submission(body)
+                body = {"description": "", **body}
+            else:
+                text(body.get("description"), "description", 10000)
+                if not ids:
+                    raise ValueError("legacy submissions require evidence records")
+            if not isinstance(ids, list) or len(ids) > 5000 or any(not isinstance(v, str) for v in ids):
+                raise ValueError("evidence_record_ids must contain at most 5000 strings")
             photos = body.get("photo_refs", [])
             if not isinstance(photos, list) or len(photos) > 50 or any(not isinstance(v, str) or len(v) > 2048 for v in photos):
                 raise ValueError("photo_refs must contain at most 50 string references")

@@ -78,6 +78,38 @@ class ApiTests(unittest.TestCase):
         result = self.batch("b1", [record(mode="GUIDANCE", gps_lat=36.6, gps_lon=127.4)])
         self.assertEqual("error", result["results"][0]["status"])
 
+    def test_guidance_gps_with_consent(self):
+        result = self.batch("b1", [record(candidate_consent=True, gps_lat=36.6, gps_lon=127.4)])
+        self.assertEqual("stored", result["results"][0]["status"])
+
+    def test_gps_route_without_ble(self):
+        point = dict(utc_ms=1000, latitude=36.6, longitude=127.4, uncertainty_m=30,
+                     status="valid", source="gps", segment=0)
+        end = dict(point, utc_ms=12000, segment=1, uncertainty_m=50, status="uncertain")
+        body = dict(client_submission_id="53c82de1-859a-4ddb-8029-72680e520631",
+                    session_id="s1", consent=True, consent_at_ms=1000, title="Campus walk",
+                    destination_id="way/1", map_version="map-1", evidence_record_ids=[],
+                    position_estimates=[point, end])
+        def submit(payload):
+            return self.app.route("POST", "/v1/candidates", "Bearer application-secret", payload)
+
+        invalid = [dict(body, consent_at_ms=1001), dict(body, destination_id=""),
+                   dict(body, position_estimates=[point]), dict(body, evidence_record_ids=["missing"])]
+        for changes in (dict(segment=0), dict(source="network"), dict(uncertainty_m=51),
+                        dict(status="valid"), dict(utc_ms=999), dict(latitude=91)):
+            invalid.append(dict(body, position_estimates=[point, dict(end, **changes)]))
+        for payload in invalid:
+            with self.subTest(payload=payload), self.assertRaises(ApiError) as err:
+                submit(payload)
+            self.assertEqual(err.exception.status, 400)
+        self.assertEqual(self.store.list_candidates(), [])
+        first = submit(body)
+        self.assertEqual(first, submit(dict(body, description="")))
+        self.assertEqual(len(self.store.list_candidates()), 1)
+        with self.assertRaises(ApiError) as err:
+            submit(dict(body, title="Another walk"))
+        self.assertEqual(err.exception.status, 409)
+
     def test_guidance_gps_metadata_rejected_without_coordinates(self):
         result = self.batch("b1", [record(gps_accuracy=20), record("r2", gps_age_ms=500)])
         self.assertEqual(["error", "error"], [r["status"] for r in result["results"]])

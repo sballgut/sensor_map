@@ -44,7 +44,7 @@ python api.py --host 127.0.0.1 --port 8080 --data data
 }
 ```
 
-위 예시는 계약 설명용이며 실제 센서 데이터가 아닙니다. 한 배치는 1~200건입니다. `sensor_id`는 식별 실패 시 null을 허용합니다. `raw_hex`는 서비스 데이터가 없으면 빈 문자열을 허용합니다. 손상 패킷도 RSSI와 parse_status를 보존합니다. mode는 guidance/collection/evaluation이며 대소문자를 구분하지 않고 검증합니다. guidance의 GPS는 반드시 null이어야 합니다. collection/evaluation도 아직 위치를 얻지 못한 관측은 GPS null을 허용합니다.
+위 예시는 계약 설명용이며 실제 센서 데이터가 아닙니다. 한 배치는 1~200건입니다. `sensor_id`는 식별 실패 시 null을 허용합니다. `raw_hex`는 서비스 데이터가 없으면 빈 문자열을 허용합니다. 손상 패킷도 RSSI와 parse_status를 보존합니다. mode는 guidance/collection/evaluation이며 대소문자를 구분하지 않고 검증합니다. guidance 관측에 GPS 값을 포함하려면 수집 시 candidate_consent가 true여야 합니다. collection/evaluation도 아직 위치를 얻지 못한 관측은 GPS null을 허용합니다.
 
 추가 필드(광고 이름, MAC, 환경값, 방향 상태, GPS 정확도, 기준 지점 등)는 원본 JSON에 함께 저장됩니다. 숫자의 NaN/Infinity는 허용하지 않습니다. UTC epoch는 ms, 단조 시각은 ns이며 sensor timestamp 단위와 구분하세요.
 
@@ -91,6 +91,10 @@ python api.py --host 127.0.0.1 --port 8080 --data data
 ### 후보 제출
 
 `POST /v1/candidates`, APP_TOKEN 필요.
+
+11월 29일 GPS 경로 제출에는 제출 UUID, 동의 시각(consent_at_ms), 제목(title), 목적지(destination_id), 지도 버전(map_version), GPS 기록점 2~5,000개가 필요합니다. BLE 근거가 없으면 evidence_record_ids에 빈 배열을 보냅니다. 정확도가 30m 이하면 valid, 30m 초과 50m 이하면 uncertain이며 10초를 넘는 공백 뒤에는 segment를 올립니다. description은 생략할 수 있습니다.
+
+아래 예시는 기존 앱의 BLE 근거 제출 형식입니다.
 
 ```json
 {
