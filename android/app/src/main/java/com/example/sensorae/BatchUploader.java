@@ -40,7 +40,7 @@ public final class BatchUploader {
         Result(int acknowledged, int pending, String message) { this.acknowledged = acknowledged; this.pending = pending; this.message = message; }
     }
     public Result uploadOnce() {
-        JsonArray rows = GSON.toJsonTree(store.pending(100)).getAsJsonArray();
+        JsonArray rows = store.pendingPayloads(100);
         return upload(baseUrl, token, Endpoint.OBSERVATIONS, rows, store);
     }
 

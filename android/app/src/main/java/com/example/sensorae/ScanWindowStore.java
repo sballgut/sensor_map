@@ -24,7 +24,7 @@ public final class ScanWindowStore extends SQLiteOpenHelper implements BatchUplo
     private static final String[] CSV_FIELDS = {
             "window_id", "session_id", "device_id", "mode", "start_utc_ms", "end_utc_ms",
             "start_elapsed_ns", "end_elapsed_ns", "scan_active_ms", "packet_count",
-            "sensor_counts", "gps_lat", "gps_lon", "gps_accuracy", "gps_age_ms", "interruption"
+            "sensor_counts", "gps_lat", "gps_lon", "gps_accuracy", "gps_age_ms", "interruption", "gps_provider"
     };
 
     public ScanWindowStore(Context context) {

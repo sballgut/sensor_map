@@ -16,6 +16,7 @@ final class ScanWindowRecorder {
         Map<String, Integer> sensor_counts = new TreeMap<>();
         Double gps_lat, gps_lon, gps_accuracy;
         Long gps_age_ms;
+        String gps_provider;
     }
 
     private final String session, device, mode;
@@ -24,6 +25,7 @@ final class ScanWindowRecorder {
     private Window current;
     private long lastNs, activeNs;
     private String pause;
+    private String fixProvider;
     private long fixNs = -1;
     private double latitude, longitude, accuracy;
 
@@ -76,7 +78,7 @@ final class ScanWindowRecorder {
         if (sensorId != null) current.sensor_counts.merge(sensorId, 1, Integer::sum);
     }
 
-    void fix(long nowNs, long measuredNs, double lat, double lon, double metres) {
+    void fix(long nowNs, long measuredNs, double lat, double lon, double metres, String provider) {
         advance(nowNs);
         if (measuredNs < originNs || measuredNs < fixNs || measuredNs > nowNs || !Double.isFinite(metres)
                 || metres < 0 || metres > 100 || !Double.isFinite(lat) || Math.abs(lat) > 90
@@ -85,6 +87,7 @@ final class ScanWindowRecorder {
         latitude = lat;
         longitude = lon;
         accuracy = metres;
+        fixProvider = provider;
     }
 
     void setPause(long ns, String reason) {
@@ -106,6 +109,7 @@ final class ScanWindowRecorder {
             current.gps_lat = latitude;
             current.gps_lon = longitude;
             current.gps_accuracy = accuracy;
+            current.gps_provider = fixProvider;
         }
         sink.accept(current);
     }

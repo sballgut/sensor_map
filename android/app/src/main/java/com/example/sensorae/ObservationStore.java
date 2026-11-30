@@ -7,6 +7,8 @@ import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonParser;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.io.IOException;
@@ -41,7 +43,7 @@ public final class ObservationStore extends SQLiteOpenHelper implements BatchUpl
     }
     public void insert(Observation value) {
         if (value == null || value.record_id == null || value.session_id == null || value.device_id == null) throw new IllegalArgumentException("Missing record identity");
-        if ("guidance".equals(value.mode) && (value.gps_lat != null || value.gps_lon != null || value.gps_accuracy != null || value.gps_age_ms != null)) throw new IllegalArgumentException("Guidance mode cannot persist GPS");
+        if ("guidance".equals(value.mode) && (value.gps_lat != null || value.gps_lon != null || value.gps_accuracy != null || value.gps_age_ms != null || value.gps_provider != null)) throw new IllegalArgumentException("Guidance mode cannot persist GPS");
         String json = GSON.toJson(value);
         SQLiteDatabase db = getWritableDatabase();
         ContentValues row = new ContentValues();
@@ -54,6 +56,15 @@ public final class ObservationStore extends SQLiteOpenHelper implements BatchUpl
         }
     }
     public List<Observation> pending(int limit) { return query("acknowledged=0", null, "last_attempt_ms ASC,utc_ms ASC,rowid ASC", limit); }
+    // Keep the original field set on retry, including records saved before gps_provider existed.
+    JsonArray pendingPayloads(int limit) {
+        JsonArray rows = new JsonArray();
+        try (Cursor cursor = getReadableDatabase().query("observations", new String[]{"json"},
+                "acknowledged=0", null, null, null, "last_attempt_ms ASC,utc_ms ASC", Integer.toString(limit))) {
+            while (cursor.moveToNext()) rows.add(JsonParser.parseString(cursor.getString(0)));
+        }
+        return rows;
+    }
     public List<Observation> recent(int limit) { return query(null, null, "utc_ms DESC,rowid DESC", limit); }
     public List<Observation> session(String sessionId) { return query("session_id=?", new String[]{sessionId}, "utc_ms ASC,rowid ASC", 0); }
     List<String> consentedEvidence(String sessionId, int limit) {
@@ -97,11 +108,11 @@ public final class ObservationStore extends SQLiteOpenHelper implements BatchUpl
     public void exportCsv(OutputStream stream) throws IOException {
         OutputStreamWriter writer = new OutputStreamWriter(stream, StandardCharsets.UTF_8);
         writer.write('\ufeff');
-        writer.write("record_id,session_id,device_id,sensor_id,advertised_name,mac,rssi,raw_hex,utc_ms,elapsed_ns,mode,parse_status,temperature,humidity,aqi,tvoc,co2,sensor_timestamp,gps_lat,gps_lon,gps_accuracy,gps_age_ms,heading_deg,heading_accuracy,heading_source,fixed_declination_deg,candidate_consent,reference_point_id,acknowledged\r\n");
+        writer.write("record_id,session_id,device_id,sensor_id,advertised_name,mac,rssi,raw_hex,utc_ms,elapsed_ns,mode,parse_status,temperature,humidity,aqi,tvoc,co2,sensor_timestamp,gps_lat,gps_lon,gps_accuracy,gps_age_ms,heading_deg,heading_accuracy,heading_source,fixed_declination_deg,candidate_consent,reference_point_id,acknowledged,gps_provider\r\n");
         try (Cursor c = getReadableDatabase().query("observations", new String[]{"json", "acknowledged"}, null, null, null, null, "utc_ms ASC,rowid ASC")) {
             while (c.moveToNext()) {
                 Observation o = GSON.fromJson(c.getString(0), Observation.class);
-                Object[] fields = {o.record_id,o.session_id,o.device_id,o.sensor_id,o.advertised_name,o.mac,o.rssi,o.raw_hex,o.utc_ms,o.elapsed_ns,o.mode,o.parse_status,o.temperature,o.humidity,o.aqi,o.tvoc,o.co2,o.sensor_timestamp,o.gps_lat,o.gps_lon,o.gps_accuracy,o.gps_age_ms,o.heading_deg,o.heading_accuracy,o.heading_source,o.fixed_declination_deg,o.candidate_consent,o.reference_point_id,c.getInt(1)};
+                Object[] fields = {o.record_id,o.session_id,o.device_id,o.sensor_id,o.advertised_name,o.mac,o.rssi,o.raw_hex,o.utc_ms,o.elapsed_ns,o.mode,o.parse_status,o.temperature,o.humidity,o.aqi,o.tvoc,o.co2,o.sensor_timestamp,o.gps_lat,o.gps_lon,o.gps_accuracy,o.gps_age_ms,o.heading_deg,o.heading_accuracy,o.heading_source,o.fixed_declination_deg,o.candidate_consent,o.reference_point_id,c.getInt(1),o.gps_provider};
                 for (int i = 0; i < fields.length; i++) { if (i > 0) writer.write(','); writer.write(csv(fields[i])); }
                 writer.write("\r\n");
             }

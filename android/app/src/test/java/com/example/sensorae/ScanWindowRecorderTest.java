@@ -38,12 +38,25 @@ public class ScanWindowRecorderTest {
         assertEquals("bluetooth_off", rows.get(2).interruption);
     }
 
+    @Test public void providerTracksTheAcceptedFix() {
+        recorder.fix(8*S, 7*S, 36.6, 127.4, 12, "gps");
+        recorder.advance(10*S);
+        recorder.fix(12*S, 11*S, 36.7, 127.5, 20, "network");
+        recorder.fix(13*S, 6*S, 36.6, 127.4, 8, "gps");
+        recorder.advance(20*S);
+        assertEquals("gps", rows.get(0).gps_provider);
+        assertEquals("network", rows.get(1).gps_provider);
+        assertEquals(Double.valueOf(36.7), rows.get(1).gps_lat);
+    }
+
     @Test public void gpsAgeUsesWindowEndAndExpiresDuringSilence() {
-        recorder.fix(8*S, 7*S, 36.6, 127.4, 12);
+        recorder.fix(8*S, 7*S, 36.6, 127.4, 12, "gps");
         recorder.stop(40*S, "service_stopped");
         assertEquals(4, rows.size());
         assertEquals(Long.valueOf(3000), rows.get(0).gps_age_ms);
         assertEquals(Double.valueOf(36.6), rows.get(0).gps_lat);
+        assertEquals("gps", rows.get(0).gps_provider);
+        assertNull(rows.get(3).gps_provider);
         assertNull(rows.get(3).gps_lat);
         assertNull(rows.get(3).gps_age_ms);
     }

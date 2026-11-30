@@ -166,7 +166,7 @@ final class CollectionEngine {
             if(!running || this!=locationListener || activeMode.equals("guidance"))return;
             latestLocation=new Location(l);
             if(windows!=null && l.hasAccuracy())windows.fix(SystemClock.elapsedRealtimeNanos(),l.getElapsedRealtimeNanos(),
-                    l.getLatitude(),l.getLongitude(),l.getAccuracy());
+                    l.getLatitude(),l.getLongitude(),l.getAccuracy(),l.getProvider());
         }public void onProviderEnabled(String s){}public void onProviderDisabled(String s){}public void onStatusChanged(String s,int st,Bundle b){}};
         for(String provider:new String[]{LocationManager.GPS_PROVIDER,LocationManager.NETWORK_PROVIDER})try{if(locations.isProviderEnabled(provider)){gpsRequests++;locations.requestLocationUpdates(provider,2000,0,locationListener,Looper.getMainLooper());}}catch(SecurityException|IllegalArgumentException ex){note("GPS 라벨 요청 실패 · "+safe(ex));}
     }
@@ -181,7 +181,7 @@ final class CollectionEngine {
         o.rssi=result.getRssi();PacketParser.parse(o.advertised_name,raw).applyTo(o);
         if(windows!=null)windows.packet(o.elapsed_ns,o.sensor_id);
         if(!activeMode.equals("guidance")&&latestLocation!=null){long age=(SystemClock.elapsedRealtimeNanos()-latestLocation.getElapsedRealtimeNanos())/1_000_000;
-            if(age>=0&&age<=30_000&&latestLocation.hasAccuracy()&&latestLocation.getAccuracy()<=100){o.gps_lat=latestLocation.getLatitude();o.gps_lon=latestLocation.getLongitude();o.gps_accuracy=(double)latestLocation.getAccuracy();o.gps_age_ms=age;}}
+            if(age>=0&&age<=30_000&&latestLocation.hasAccuracy()&&latestLocation.getAccuracy()<=100){o.gps_lat=latestLocation.getLatitude();o.gps_lon=latestLocation.getLongitude();o.gps_accuracy=(double)latestLocation.getAccuracy();o.gps_age_ms=age;o.gps_provider=latestLocation.getProvider();}}
         if(headingState!=null && o.elapsed_ns-headingState.elapsedNs<=2_000_000_000L){o.heading_deg=headingState.degrees;o.heading_accuracy=headingState.accuracy;o.heading_source=headingState.source;o.fixed_declination_deg=headingState.fixedDeclination;}
         received++;lastReceivedNs=o.elapsed_ns;lastParse=o.parse_status;
         String id=o.sensor_id==null?"미식별 (RSSI 보존)":o.sensor_id;perSensor.put(id,perSensor.getOrDefault(id,0)+1);
