@@ -23,6 +23,7 @@ import kr.ac.campusroute.ui.map.DepartureDialog
 import kr.ac.campusroute.ui.map.DestinationSearchScreen
 import kr.ac.campusroute.ui.map.rememberDeviceLocation
 import kr.ac.campusroute.ui.navigation.NavigationScreen
+import kr.ac.campusroute.ble.BleRoutePanel
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -44,8 +45,13 @@ class MainActivity : ComponentActivity() {
                 DepartureDialog(model,state) { tab=1; model.clearMessage() }
                 Surface(Modifier.fillMaxSize()) {
                     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-                        if (state.navigating && !state.mapPreview) NavigationScreen(model, state, displayLocation.headingDegrees)
-                        else if(state.navigating) HomeScreen(model,state,displayLocation)
+                        if (state.navigating) Column(Modifier.fillMaxSize()) {
+                            Box(Modifier.weight(1f).fillMaxWidth()) {
+                                if (!state.mapPreview) NavigationScreen(model, state, displayLocation.headingDegrees)
+                                else HomeScreen(model, state, displayLocation)
+                            }
+                            BleRoutePanel(model, state)
+                        }
                         else if (searching) DestinationSearchScreen(model, onBack={ searching=false }, onSelected={
                             searching=false
                             model.select(it)

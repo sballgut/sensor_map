@@ -8,4 +8,4 @@
 - [가져온 코드와 연동 범위](campus-route/docs/D1_D2_INTEGRATION.md)
 - [검증 기록](campus-route/docs/VALIDATION.md)
 
-BLE 융합·기록/서버 연동과 실외 보행 현장 검증은 별도입니다.
+BLE 경로 패턴 보조 확인을 standalone 안내에 추가했습니다. [설계와 제한](campus-route/docs/BLE_ROUTE_PATTERNS.md)을 참고하세요. BLE 위치 융합·기록/서버 연동과 실외 보행 현장 검증은 별도입니다.

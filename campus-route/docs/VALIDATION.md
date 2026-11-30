@@ -169,3 +169,13 @@ Kotlin 파일의 기준 디렉터리는 `app/src/main/java/kr/ac/campusroute/`�
 - testDebugUnitTest: 72 tests, 0 failures, 0 errors. assembleDebug 및 lintDebug 성공.
 - 실기기 터치·화면 회전·2D/3D 전환 시 표시 확인은 미수행.
 
+
+## 2026-11-30 BLE 경로 패턴 확인
+
+- 로컬 브랜치 feature/ble-route-pattern-check. 원본 ae-base a707789에서 SensorIdentity와 BLE 스캔 방식을 가져와 독립 어댑터로 연결했다.
+- ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --offline 성공. 단위 테스트 89개 실패/오류 0. BLE 신규 테스트 10개: 연속 확인, 단일 센서, 위치 없음, 구간 모호성, 다른 구간, 자료 없는 구간, 순서 역행/점프, 오래된/중복/지연 패킷, 별칭 식별, 거리 제한.
+- 비중첩 창 경계 보완 중 테스트 입력이 이전 창 종료 시각과 같아 실패한 항목을 다음 창 시각으로 수정하고 전체 필수 검증 재통과했다.
+- git diff --check 통과. 지도·경로 데이터와 A*는 변경하지 않았다. 추가된 데이터는 별도 BLE 비교 asset이며 지도 가져오기 스크립트는 실행하지 않았다.
+- adb devices에 연결 기기가 없어 실제 BLE·권한 화면·보행·Galaxy S26+ 레이아웃 검증은 수행하지 못했다. 빌드 성공은 현장 수신 성공이나 경로 확인 정확도 검증이 아니다.
+- APK: app/build/outputs/apk/debug/app-debug.apk. 구체적인 동작·출처·한계는 BLE_ROUTE_PATTERNS.md 참조.
+- 사용자 지시에 따라 GitHub push는 수행하지 않는다.
