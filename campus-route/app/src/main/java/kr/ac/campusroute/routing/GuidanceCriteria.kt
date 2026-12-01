@@ -28,6 +28,17 @@ object GuidanceCriteria {
     const val VALID_FIX_MAX_AGE_MS = 5_000L
     const val VALID_FIX_MAX_ACCURACY_METRES = 30.0
 
+    /** Shared routes: within this distance of the shared line, guidance starts at the closest point on it. */
+    const val SHARED_ENTRY_MAX_OFFSET_METRES = 30.0
+    /** While approaching a shared route, coming within this distance of its start switches to the shared route. */
+    const val SHARED_START_SWITCH_METRES = 30.0
+    /** The approach ends on a walkway at most this far from the shared start; with none that close, no approach is planned. */
+    const val SHARED_START_TO_WALKWAY_METRES = 30.0
+    /** A coordinate (polyline) route must end within this distance of its destination's node. */
+    const val SHARED_POLYLINE_END_TO_DESTINATION_METRES = 30.0
+    /** The most shared routes kept on the phone. */
+    const val SHARED_MAX_STORED_ROUTES = 100
+
     const val BUNDLE_MAX_FILE_BYTES = 20L * 1024 * 1024
     const val BUNDLE_MAX_TOTAL_BYTES = 80L * 1024 * 1024
 }

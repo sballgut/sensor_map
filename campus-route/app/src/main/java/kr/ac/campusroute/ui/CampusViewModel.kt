@@ -9,11 +9,17 @@ import kr.ac.campusroute.domain.model.*
 import kr.ac.campusroute.location.*
 import kr.ac.campusroute.routing.*
 import kr.ac.campusroute.sharing.*
+import kotlin.math.PI
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 data class CampusState(
     val destination: String? = null,
     val sharedApproach: Boolean = false,
+    /** True while following a shared route that was joined part-way: only the rest of it is being guided. */
+    val sharedMidEntry: Boolean = false,
+    /** Set when shared guidance could not start for lack of an approach: straight distance and bearing to its start. */
+    val sharedStraightLine: SharedStart.StraightLine? = null,
     val route: Route? = null,
     val navigating: Boolean = false,
     val mapPreview: Boolean = false,
@@ -36,6 +42,8 @@ class CampusViewModel(
 ) : ViewModel() {
     private var pendingShared: Route? = null
     private var approachNode: String? = null
+    /** The map the approach was planned on; it holds the approach target when that lies part-way along a walkway. */
+    private var approachCampus: Campus? = null
     private val mutable = MutableStateFlow(CampusState())
     val state = mutable.asStateFlow()
     private var planning: Job?=null
@@ -51,7 +59,7 @@ class CampusViewModel(
         if(id!=null && campus.destinations.none { it.id==id }) return
         if(state.value.navigating || state.value.destination==id) return
         planning?.cancel()
-        mutable.update { it.copy(destination=id,route=null,message=null,planning=false,arrived=false,indoorBuildingId=null,departureDialog=false) }
+        mutable.update { it.copy(destination=id,route=null,message=null,sharedStraightLine=null,planning=false,arrived=false,indoorBuildingId=null,departureDialog=false) }
     }
     fun updateLocation(input: MapLocationState) {
         val location=locationGate.update(input)
@@ -71,11 +79,11 @@ class CampusViewModel(
         if(current.arrived || !location.canFollow || accuracy==null || !isValidFix(fix.source,nowElapsedMs()-fix.elapsedRealtimeMs,accuracy)) return
         lastFix=fix
         val pending=pendingShared
-        if(pending!=null && point.distance(pending.nodes.first().position)<=30) {
-            pendingShared=null;approachNode=null;follow(pending)
+        if(pending!=null && point.distance(pending.nodes.first().position)<=GuidanceCriteria.SHARED_START_SWITCH_METRES) {
+            pendingShared=null;approachNode=null;approachCampus=null;follow(pending)
             mutable.update { it.copy(route=pending,sharedApproach=false,travelled=0.0,arrived=false,offRoute=false,planning=false,message="공유 경로에 진입했습니다.") }
             val entry=this.tracker!!.update(GuidanceFix(point,accuracy,fix.elapsedRealtimeMs,true))
-            mutable.update { it.copy(travelled=entry.travelledMetres) }
+            mutable.update { it.copy(travelled=entry.travelledMetres,sharedMidEntry=isMidEntry(entry.travelledMetres)) }
             return
         }
         val guidance=tracker.update(GuidanceFix(point,accuracy,fix.elapsedRealtimeMs,valid=true))
@@ -122,7 +130,7 @@ class CampusViewModel(
         planning?.cancel()
         mutable.update { it.copy(planning=true) }
         planning=viewModelScope.launch {
-            val result=withContext(planningDispatcher) { planFromPosition(campus,position,approachNode ?: target.nodeId,planner) }
+            val result=withContext(planningDispatcher) { planFromPosition(approachCampus ?: campus,position,approachNode ?: target.nodeId,planner) }
             val now=state.value
             if(!now.navigating || now.arrived || !now.offRoute || now.route!==route) { mutable.update { it.copy(planning=false) }; return@launch }
             if(result is DepartureResult.Found) {
@@ -148,8 +156,8 @@ class CampusViewModel(
     }
     fun cancelIndoorDeparture() { mutable.update { it.copy(indoorBuildingId=null,message=null) } }
     fun start(preview: Boolean = false) {
-        pendingShared=null;approachNode=null
-        mutable.update { it.copy(sharedApproach=false) }
+        pendingShared=null;approachNode=null;approachCampus=null
+        mutable.update { it.copy(sharedApproach=false,sharedMidEntry=false,sharedStraightLine=null) }
         val snapshot=state.value
         val target=campus.destinations.firstOrNull { it.id==snapshot.destination } ?: return
         val fix=snapshot.location.fix
@@ -162,7 +170,7 @@ class CampusViewModel(
         planning?.cancel()
         mutable.update { it.copy(planning=true,message=null) }
         planning=viewModelScope.launch {
-            val result=withContext(planningDispatcher) { planFromPosition(campus,position,approachNode ?: target.nodeId,planner) }
+            val result=withContext(planningDispatcher) { planFromPosition(campus,position,target.nodeId,planner) }
             if(result !is DepartureResult.Found) {
                 val problem=problemMessage(result)
                 if(state.value.navigating) replanProblem=problem
@@ -178,7 +186,7 @@ class CampusViewModel(
             updateLocation(state.value.location)
         }
     }
-    fun clearMessage() { mutable.update { it.copy(message=null) } }
+    fun clearMessage() { mutable.update { it.copy(message=null,sharedStraightLine=null) } }
     /**
      * Starts guidance on a shared route that is on the phone. This is the one place that refuses a route the
      * administrator withdrew or that no longer fits the map, whichever screen asks. Returns the reason when
@@ -195,29 +203,38 @@ class CampusViewModel(
             return refuse("정확한 현재 위치를 수신한 뒤 시작해 주세요.")
         val position=projectWgs84(fix.latitude,fix.longitude,campus.originLatitude,campus.originLongitude)
         if(!containsPoint(position,campus.boundary)) return refuse("개신캠퍼스 안에서 안내를 시작하세요.")
-        if(matchRoute(route,position).offset>30) {
-            val first=route.nodes.first().position
-            val target=campus.nodes.filter { it.position.distance(first)<=30 }.minByOrNull { it.position.distance(first) }
-            if(target==null) return refuse("연결된 보행로 없음 · 공유 시작점까지 직선 ${ceil(position.distance(first)).toInt()}m")
-            planning?.cancel();mutable.update { it.copy(planning=true) }
-            planning=viewModelScope.launch {
-                val result=withContext(planningDispatcher) { planFromPosition(campus,position,target.id,planner) }
-                if(result !is DepartureResult.Found) {
-                    mutable.update { it.copy(planning=false,message="공유 시작점까지 직선 ${ceil(position.distance(first)).toInt()}m · 접근 경로를 찾지 못했습니다.") };return@launch
+        planning?.cancel()
+        mutable.update { it.copy(planning=true,sharedStraightLine=null) }
+        planning=viewModelScope.launch {
+            when(val decision=withContext(planningDispatcher) { decideSharedStart(campus,route,position,planner) }) {
+                // Within reach of the line: follow the stored line as it is, from the closest point on it.
+                is SharedStart.OnRoute -> {
+                    pendingShared=null;approachNode=null;approachCampus=null
+                    follow(route); lastFix=null
+                    mutable.update { it.copy(departureDialog=false,destination=shared.destinationId,route=route,sharedApproach=false,sharedMidEntry=decision.midEntry,navigating=true,mapPreview=false,travelled=0.0,offRoute=false,arrived=false,planning=false,message=null,indoorBuildingId=null) }
+                    updateLocation(state.value.location)
                 }
-                pendingShared=route;approachNode=target.id;follow(result.route);lastFix=null
-                mutable.update { it.copy(departureDialog=false,destination=shared.destinationId,route=result.route,sharedApproach=true,navigating=true,mapPreview=false,travelled=0.0,offRoute=false,arrived=false,planning=false,message="공유 경로 시작점까지 안내합니다.") }
-                updateLocation(state.value.location)
+                // Too far: a basic route to the walkway point closest to the shared start comes first. It is
+                // recalculated when left; the shared line takes over within reach of its start.
+                is SharedStart.Approach -> {
+                    pendingShared=route;approachNode=decision.targetNodeId;approachCampus=decision.campus
+                    follow(decision.departure.route,decision.departure); lastFix=null
+                    mutable.update { it.copy(departureDialog=false,destination=shared.destinationId,route=decision.departure.route,sharedApproach=true,sharedMidEntry=false,navigating=true,mapPreview=false,travelled=0.0,offRoute=false,arrived=false,planning=false,message=approachNotice ?: "공유 경로 시작점까지 안내합니다.") }
+                    updateLocation(state.value.location)
+                }
+                is SharedStart.StraightLine -> mutable.update { it.copy(planning=false,sharedStraightLine=decision,message=straightLineMessage(decision)) }
             }
-            return null
         }
-        pendingShared=null;approachNode=null
-        planning?.cancel(); follow(route); lastFix=null
-        mutable.update { it.copy(departureDialog=false,destination=shared.destinationId,route=route,sharedApproach=false,navigating=true,mapPreview=false,travelled=0.0,offRoute=false,arrived=false,planning=false,message=null,indoorBuildingId=null) }
-        updateLocation(state.value.location)
         return null
     }
-    fun end() { pendingShared=null;approachNode=null; planning?.cancel(); tracker=null; replanProblem=null; approachNotice=null; mutable.update { it.copy(navigating=false,sharedApproach=false,mapPreview=false,planning=false) } }
+    private fun straightLineMessage(line: SharedStart.StraightLine): String {
+        val names=listOf("북","북동","동","남동","남","남서","서","북서")
+        val direction=names[Math.floorMod((line.bearingRadians/(PI/4)).roundToInt(),8)]
+        val metres=ceil(line.distanceMetres).toInt()
+        return if(line.walkwayNearStart) "공유 시작점까지 ${direction}쪽 직선 ${metres}m · 접근 경로를 찾지 못했습니다."
+            else "연결된 보행로 없음 · 공유 시작점까지 ${direction}쪽 직선 ${metres}m"
+    }
+    fun end() { pendingShared=null;approachNode=null;approachCampus=null; planning?.cancel(); tracker=null; replanProblem=null; approachNotice=null; mutable.update { it.copy(navigating=false,sharedApproach=false,sharedMidEntry=false,sharedStraightLine=null,mapPreview=false,planning=false) } }
     fun toggleMap() { mutable.update { it.copy(mapPreview=!it.mapPreview) } }
     private companion object {
         const val APPROACH_THROUGH_BUILDING="보행로까지 곧장 가는 방향에 건물이 있습니다. 주변 길로 돌아 보행로에 올라선 뒤 안내를 따라 주세요."

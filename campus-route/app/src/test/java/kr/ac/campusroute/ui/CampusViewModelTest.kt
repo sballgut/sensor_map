@@ -306,6 +306,98 @@ class CampusViewModelTest {
         assertNotNull(model.startShared(sharedAB))
         assertTrue(model.state.value.navigating); assertSame(first,model.state.value.route)
     }
+
+    // How shared guidance begins (start decision): on the line, approach first, or straight line only.
+    @Test fun startingAtTheSharedStartIsNotMidEntry() {
+        for(position in listOf(Point(0.0,0.0),Point(-12.0,0.0))) {
+            val model=model(); model.at(position.x,position.y); model.startShared(sharedAB)
+            val state=model.state.value
+            assertTrue(state.navigating); assertFalse(state.sharedApproach); assertFalse(state.sharedMidEntry)
+            assertEquals(0.0,state.travelled,.01); assertEquals(RouteOrigin.SHARED,state.route!!.origin)
+        }
+    }
+    @Test fun joiningTheSharedLinePartWayIsFlaggedAsMidEntryUntilGuidanceEnds() {
+        val model=model(); model.at(150.0,0.0); model.startShared(sharedAB)
+        assertTrue(model.state.value.sharedMidEntry); assertFalse(model.state.value.sharedApproach)
+        assertEquals(150.0,model.state.value.travelled,.01)
+        assertTrue(model.at(180.0,0.0).sharedMidEntry)
+        model.end()
+        assertFalse(model.state.value.sharedMidEntry)
+    }
+    @Test fun farFromTheSharedStartApproachesFirstThenFlagsWhereTheLineWasJoined() {
+        // 180 m from the start: approach. Joining 20 m along the line is a mid entry; joining at the start is not.
+        for((entry,midEntry) in listOf(Point(20.0,0.0) to true,Point(-5.0,8.0) to false)) {
+            val model=model(); model.at(150.0,-100.0); model.startShared(sharedAB)
+            assertTrue(model.state.value.sharedApproach); assertFalse(model.state.value.sharedMidEntry)
+            assertEquals(RouteOrigin.LOCAL,model.state.value.route!!.origin)
+            model.at(60.0,-40.0)
+            val state=model.at(entry.x,entry.y)
+            assertFalse(state.sharedApproach); assertEquals(midEntry,state.sharedMidEntry)
+            assertEquals(listOf("a","b"),state.route!!.nodes.map { it.id })
+        }
+    }
+    @Test fun basicRouteAfterSharedGuidanceIsNotMidEntry() {
+        val model=model(); model.at(150.0,0.0); model.startShared(sharedAB)
+        model.start()
+        assertEquals(RouteOrigin.LOCAL,model.state.value.route!!.origin); assertFalse(model.state.value.sharedMidEntry)
+    }
+
+    // A walkway passes 20 m south of the coordinate route's start, but its nodes are 300 m away.
+    private val passing=Campus("v","passing",listOf(Node("w1",Point(-300.0,-20.0),"W1"),Node("w2",Point(300.0,-20.0),"W2"),Node("u",Point(300.0,-300.0),"U"),Node("g",Point(0.0,210.0),"G")),
+        listOf(Edge("w1","w2",600.0),Edge("w2","u",280.0)),emptyList(),boundary,destinations=listOf(Destination("top","Top","g")))
+    private fun geo(x: Double, y: Double)=kr.ac.campusroute.sharing.GeoPoint(campus.originLatitude+Math.toDegrees(y/6371008.8),
+        campus.originLongitude+Math.toDegrees(x/(6371008.8*Math.cos(Math.toRadians(campus.originLatitude)))))
+    private val shortcut=SharedRoute("p","샛길","top","",emptyList(),listOf(geo(0.0,0.0),geo(0.0,200.0)))
+    @Test fun approachEndsOnTheWalkwayPointNearestTheStartAndIsRecalculatedTowardsIt() {
+        val model=model(passing); model.at(300.0,-250.0)
+        assertNull(model.startShared(shortcut))
+        var state=model.state.value
+        assertTrue(state.navigating); assertTrue(state.sharedApproach); assertEquals("top",state.destination)
+        assertNear(Point(0.0,-20.0),state.route!!.nodes.last().position)
+        assertEquals(230.0+300.0,state.route!!.totalDistance,.01)
+        // Leaving the approach recalculates it, still towards the same walkway point.
+        val first=state.route
+        listOf(-150.0,-152.0,-154.0).forEach { model.at(200.0,it) }
+        state=model.state.value
+        assertNotSame(first,state.route); assertTrue(state.sharedApproach); assertFalse(state.offRoute)
+        assertNear(Point(200.0,-154.0),state.route!!.nodes.first().position)
+        assertNear(Point(0.0,-20.0),state.route!!.nodes.last().position)
+        // Within reach of the shared start the stored line takes over unchanged.
+        model.at(120.0,-60.0)
+        state=model.at(10.0,-15.0)
+        assertFalse(state.sharedApproach); assertEquals(RouteOrigin.SHARED,state.route!!.origin)
+        assertEquals(listOf("shared-0","shared-1"),state.route!!.nodes.map { it.id })
+        assertNear(Point(0.0,200.0),state.route!!.nodes.last().position)
+    }
+    @Test fun sharedApproachThroughABuildingUsesTheBasicRouteNotice() {
+        val wall=listOf(Point(80.0,-90.0),Point(120.0,-90.0),Point(120.0,-50.0),Point(80.0,-50.0))
+        val model=model(passing.copy(buildings=listOf(Building("벽",Point(100.0,-70.0),40.0,40.0,9.0,wall,"w"))))
+        model.at(100.0,-120.0); model.startShared(shortcut)
+        assertTrue(model.state.value.sharedApproach)
+        assertTrue(model.state.value.message!!.startsWith("보행로까지 곧장 가는 방향에 건물이 있습니다."))
+    }
+    @Test fun withoutAnyApproachOnlyStraightDistanceAndDirectionAreGiven() {
+        // No walkway comes within 30 m of the shared start.
+        val model=model(passing.copy(edges=listOf(Edge("w2","u",280.0)))); model.at(300.0,-250.0)
+        assertNull(model.startShared(shortcut))
+        var state=model.state.value
+        assertFalse(state.navigating); assertFalse(state.planning); assertNull(state.route)
+        val line=state.sharedStraightLine!!
+        assertFalse(line.walkwayNearStart)
+        assertEquals(Math.hypot(300.0,250.0),line.distanceMetres,.01)
+        assertEquals(Math.atan2(-300.0,250.0),line.bearingRadians,1e-6)
+        assertEquals("연결된 보행로 없음 · 공유 시작점까지 북서쪽 직선 391m",state.message)
+        model.clearMessage(); state=model.state.value
+        assertNull(state.sharedStraightLine); assertNull(state.message)
+    }
+    @Test fun walkwayNearTheStartThatCannotBeReachedAlsoGivesDistanceAndDirection() {
+        // The only walkway near the start is one-way towards the east, so it cannot be reached from w2.
+        val model=model(passing.copy(edges=listOf(Edge("w1","w2",600.0,directed=true),Edge("w2","u",280.0)))); model.at(300.0,-250.0)
+        model.startShared(shortcut)
+        val state=model.state.value
+        assertFalse(state.navigating); assertTrue(state.sharedStraightLine!!.walkwayNearStart)
+        assertEquals("공유 시작점까지 북서쪽 직선 391m · 접근 경로를 찾지 못했습니다.",state.message)
+    }
     @Test fun departureStillAcceptsNetworkFix() {
         val model=model(); model.select("goal"); model.at(50.0,0.0,source="network"); model.start()
         assertTrue(model.state.value.navigating)

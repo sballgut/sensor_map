@@ -1,6 +1,7 @@
 package kr.ac.campusroute.sharing
 
 import kr.ac.campusroute.domain.model.*
+import kr.ac.campusroute.routing.GuidanceCriteria
 
 data class SharedRoute(val id: String, val title: String, val destinationId: String, val mapVersion: String, val nodeIds: List<String>, val polyline: List<GeoPoint> = emptyList(), val startLabel: String = "", val note: String = "")
 
@@ -17,7 +18,9 @@ fun SharedRoute.resolve(campus: Campus, requireMapVersion: Boolean = true): Rout
         require(destination!=null) { "지도에 없는 목적지입니다." }
         val nodes=polyline.mapIndexed { i,p -> Node("shared-$i",kr.ac.campusroute.location.projectWgs84(p.latitude,p.longitude,campus.originLatitude,campus.originLongitude),"공유 경로",p.latitude,p.longitude) }
         require(nodes.zipWithNext().all { (a,b) -> segmentWithinCampus(a.position,b.position,campus.boundary) }) { "공유 경로가 캠퍼스 경계를 벗어납니다." }
-        require(nodes.last().position.distance(campus.byId.getValue(destination.nodeId).position)<=30) { "경로 끝점이 목적지에서 30m를 넘습니다." }
+        require(nodes.last().position.distance(campus.byId.getValue(destination.nodeId).position)<=GuidanceCriteria.SHARED_POLYLINE_END_TO_DESTINATION_METRES) {
+            "경로 끝점이 목적지에서 ${GuidanceCriteria.SHARED_POLYLINE_END_TO_DESTINATION_METRES.toInt()}m를 넘습니다."
+        }
         val length=nodes.zipWithNext().sumOf { (a,b) -> a.position.distance(b.position) }
         require(length>0) { "이동 거리가 없는 경로입니다." }
         return Route(nodes,length,RouteOrigin.SHARED)

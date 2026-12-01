@@ -7,6 +7,7 @@ import com.google.gson.JsonParser
 import com.google.gson.JsonPrimitive
 import kr.ac.campusroute.domain.model.Campus
 import kr.ac.campusroute.domain.model.Route
+import kr.ac.campusroute.routing.GuidanceCriteria
 
 /** Whether a stored route can be opened on the current map. A route is never dropped for being unusable. */
 enum class StoredRouteStatus { USABLE, WITHDRAWN, MAP_CHANGED, UNREADABLE }
@@ -61,7 +62,7 @@ class SharedRouteArchive(private val storage: SharedRouteStorage) {
     }
 
     /** A route received from the server. Runs the full check before saving, map version included. */
-    fun save(route: SharedRoute, campus: Campus) = add(route,campus,"이미 저장한 경로입니다.","최대 ${MAX_STORED_ROUTES}개까지 보관합니다.")
+    fun save(route: SharedRoute, campus: Campus) = add(route,campus,"이미 저장한 경로입니다.","최대 ${GuidanceCriteria.SHARED_MAX_STORED_ROUTES}개까지 보관합니다.")
 
     /** A route file picked by the user, in the stored format. */
     fun import(text: String, campus: Campus): SharedRoute {
@@ -69,7 +70,7 @@ class SharedRouteArchive(private val storage: SharedRouteStorage) {
         val json=runCatching { JsonParser.parseString(text) }.getOrNull() as? JsonObject
         require(json!=null) { "공유 경로 JSON 형식이 올바르지 않습니다." }
         return decode(json).also {
-            add(it,campus,"이미 받은 경로입니다. 기존 경로를 삭제한 뒤 다시 가져오세요.","최대 ${MAX_STORED_ROUTES}개까지 보관할 수 있습니다. 사용하지 않는 경로를 삭제하세요.")
+            add(it,campus,"이미 받은 경로입니다. 기존 경로를 삭제한 뒤 다시 가져오세요.","최대 ${GuidanceCriteria.SHARED_MAX_STORED_ROUTES}개까지 보관할 수 있습니다. 사용하지 않는 경로를 삭제하세요.")
         }
     }
 
@@ -86,14 +87,13 @@ class SharedRouteArchive(private val storage: SharedRouteStorage) {
         route.resolve(campus)
         val raw=raw()
         require(raw.none { idOf(it)==route.id }) { duplicate }
-        require(raw.size<MAX_STORED_ROUTES) { full }
+        require(raw.size<GuidanceCriteria.SHARED_MAX_STORED_ROUTES) { full }
         storage.writeRoutes(serialize(listOf(encode(route))+raw))
     }
 
     private fun raw(): List<JsonElement> = parseStored(storage.readRoutes())
 
     companion object {
-        const val MAX_STORED_ROUTES=100
         const val MAX_IMPORT_BYTES=256*1024
 
         /** Stored text that is not a JSON array is kept whole as a single unreadable entry rather than discarded. */
