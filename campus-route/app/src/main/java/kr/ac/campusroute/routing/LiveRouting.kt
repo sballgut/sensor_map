@@ -25,6 +25,19 @@ fun matchLine(line: List<Point>, position: Point): RouteMatch {
     return best
 }
 
+/** Resolve overlapping/crossing segments using the last progress, retaining the original point order. */
+fun matchLineContinuously(line: List<Point>, position: Point, previousAlong: Double?): RouteMatch {
+    if(previousAlong==null || line.size<2) return matchLine(line,position)
+    var along=0.0
+    val matches=line.zipWithNext().map { (a,b) ->
+        val (point,t)=projectSegment(position,a,b)
+        RouteMatch(point,along+a.distance(b)*t,point.distance(position)).also { along+=a.distance(b) }
+    }
+    val offset=matches.minOf { it.offset }
+    return matches.filter { it.offset<=offset+0.0001 }.minWith(compareBy<RouteMatch> { kotlin.math.abs(it.along-previousAlong) }
+        .thenBy { if(it.along<previousAlong) 1 else 0 })
+}
+
 /** Null hides why planning failed. Kept for existing callers and tests only. */
 @Deprecated("Use planFromPosition, which reports why no route was found.", ReplaceWith("planFromPosition(campus, position, destination, planner)"))
 fun routeFromPosition(campus: Campus, position: Point, destination: String, planner: RoutePlanner=AStar()): Route? =

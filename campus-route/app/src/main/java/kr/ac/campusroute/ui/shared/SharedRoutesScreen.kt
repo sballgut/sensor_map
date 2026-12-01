@@ -26,6 +26,8 @@ fun SharedRoutesScreen(model: CampusViewModel, state: CampusState, location: Dev
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var pendingDelete by remember { mutableStateOf<SharedRoute?>(null) }
+    var exchange by rememberSaveable { mutableStateOf(false) }
+    var withdrawn by remember { mutableStateOf(store.withdrawn()) }
     var busy by remember { mutableStateOf(false) }
     val scope=rememberCoroutineScope()
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -46,13 +48,17 @@ fun SharedRoutesScreen(model: CampusViewModel, state: CampusState, location: Dev
             finally { busy=false }
         }
     }
+    if(exchange) {
+        RouteExchangeScreen(model,state,onBack={exchange=false;routes=store.read();withdrawn=store.withdrawn()},onSaved={selectedId=it;routes=store.read();withdrawn=store.withdrawn();exchange=false})
+        return
+    }
     val selected=routes.firstOrNull { it.id==selectedId }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(16.dp),horizontalArrangement=Arrangement.SpaceBetween) {
             Text("공유 경로",style=MaterialTheme.typography.headlineSmall)
             TextButton(onClick={picker.launch(arrayOf("application/json","text/plain","application/octet-stream"))},enabled=!busy) { Text(if(busy) "가져오는 중…" else "파일 가져오기") }
         }
-        Text("서버 경로 연동 준비 중 · 기기에 저장한 공유 경로를 볼 수 있어요.", Modifier.padding(horizontal=16.dp), style=MaterialTheme.typography.bodySmall)
+        TextButton(onClick={exchange=true},enabled=!busy) { Text("서버 경로 받기 · 내 이동 기록 제출") }
         error?.let { Text(it,Modifier.padding(horizontal=16.dp),color=MaterialTheme.colorScheme.error) }
         if(selected==null) {
             if(routes.isEmpty()) Column(Modifier.padding(24.dp)) {
@@ -60,13 +66,13 @@ fun SharedRoutesScreen(model: CampusViewModel, state: CampusState, location: Dev
                 Spacer(Modifier.height(12.dp))
                 Text("전달받은 캠퍼스 경로 JSON 파일을 가져오면 이곳에 보관됩니다. 목록에서 선택해 초록색 경로를 확인하고 안내를 시작할 수 있어요.")
                 Spacer(Modifier.height(12.dp))
-                Text("자동 수신·공유 링크는 아직 지원하지 않습니다. 가져온 경로만 기기에 보관하며 내 이동 위치는 저장하지 않습니다.",style=MaterialTheme.typography.bodySmall)
+                Text("서버에서 받은 경로도 기기에 보관됩니다. 이동 기록은 안내 화면에서 동의한 경우에만 별도로 저장합니다.",style=MaterialTheme.typography.bodySmall)
             }
             LazyColumn(Modifier.weight(1f),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 items(routes,key={it.id}) { item ->
-                    Card(onClick={ selectedId=item.id; model.clearMessage() },modifier=Modifier.fillMaxWidth()) {
+                    Card(onClick={ if(item.id !in withdrawn) { selectedId=item.id; model.clearMessage() } },modifier=Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp)) {
-                            Text(item.title,style=MaterialTheme.typography.titleMedium)
+                            Text(item.title + if(item.id in withdrawn) " · 철회됨" else "",style=MaterialTheme.typography.titleMedium)
                             Text("공유받은 경로 · ${ceil(item.resolve(model.campus).geometricDistance).toInt()}m",color=Color(0xFF16834A))
                             Text(model.campus.destinations.first { it.id==item.destinationId }.name,style=MaterialTheme.typography.bodySmall)
                         }
@@ -79,15 +85,15 @@ fun SharedRoutesScreen(model: CampusViewModel, state: CampusState, location: Dev
                 TextButton(onClick={selectedId=null; model.clearMessage()}) { Text("목록으로") }
                 TextButton(onClick={pendingDelete=selected},enabled=!busy) { Text("삭제") }
             }
-            Text(selected.title,Modifier.padding(horizontal=16.dp),style=MaterialTheme.typography.titleLarge)
+            Text(selected.title + if(selected.id in withdrawn) " · 철회됨" else "",Modifier.padding(horizontal=16.dp),style=MaterialTheme.typography.titleLarge)
             Text("공유받은 경로 · ${ceil(route.geometricDistance).toInt()}m",Modifier.padding(horizontal=16.dp),color=Color(0xFF16834A))
             key(selected.id) {
                 CampusMapPanel(model.campus,route,selected.destinationId,location.state,Modifier.weight(1f).fillMaxWidth(),{},location.requestPermission,location.openSettings,location.denied,location.headingDegrees,initiallyFollowing=false)
             }
             Column(Modifier.padding(16.dp)) {
-                Text("공유 경로의 시작점 30m 이내에서 안내를 시작하세요.",style=MaterialTheme.typography.bodySmall)
+                Text("경로 선 30m 이내에서는 해당 구간부터 안내합니다. 멀리 있으면 시작점까지 먼저 안내합니다.",style=MaterialTheme.typography.bodySmall)
                 state.message?.let { Text(it,color=MaterialTheme.colorScheme.error) }
-                Button(onClick={model.startShared(selected)},modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF16834A))) { Text("이 공유 경로로 안내 시작") }
+                Button(onClick={model.startShared(selected)},enabled=selected.id !in withdrawn,modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF16834A))) { Text("이 공유 경로로 안내 시작") }
             }
         }
     }

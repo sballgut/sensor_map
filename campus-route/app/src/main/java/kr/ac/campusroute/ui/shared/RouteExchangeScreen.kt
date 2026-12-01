@@ -1,0 +1,165 @@
+package kr.ac.campusroute.ui.shared
+
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import kr.ac.campusroute.domain.model.*
+import kr.ac.campusroute.ui.map.CampusMapPanel
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import com.google.gson.JsonObject
+import kotlinx.coroutines.*
+import kr.ac.campusroute.location.projectWgs84
+import kr.ac.campusroute.sharing.*
+import kr.ac.campusroute.ui.*
+import kotlin.math.roundToInt
+
+private object RouteServerSession { var token="" }
+
+@Composable
+fun RouteExchangeScreen(model: CampusViewModel,state: CampusState,onBack:()->Unit,onSaved:(String)->Unit) {
+    val context=LocalContext.current
+    val settings=remember { context.getSharedPreferences("route_server",0) }
+    val records=remember { RecordingStore(context) }
+    val shared=remember { SharedRouteStore(context,model.campus) }
+    val scope=rememberCoroutineScope()
+    var server by remember { mutableStateOf(settings.getString("url","http://100.105.34.119:8080")!!) }
+    var token by remember { mutableStateOf(RouteServerSession.token) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var rows by remember { mutableStateOf(records.all()) }
+    var catalog by remember { mutableStateOf<RouteCatalog?>(null) }
+    var query by remember { mutableStateOf("") }
+    var tab by remember { mutableIntStateOf(0) }
+    var submitting by remember { mutableStateOf<JsonObject?>(null) }
+    var deleting by remember { mutableStateOf<String?>(null) }
+    var segmentIndex by remember { mutableIntStateOf(0) }
+    var title by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
+    val active by RouteRecordingService.active.collectAsState()
+    val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { message=if(it) "연결 권한 허용됨 · 작업 버튼을 다시 눌러 주세요" else "로컬 네트워크 권한이 필요합니다" }
+    fun ready(): Boolean {
+        if(Build.VERSION.SDK_INT>=37 && context.checkSelfPermission("android.permission.ACCESS_LOCAL_NETWORK")!=PackageManager.PERMISSION_GRANTED) {
+            permission.launch("android.permission.ACCESS_LOCAL_NETWORK");return false
+        }
+        return true
+    }
+    fun operation(block: suspend ()->Unit) {
+        if(busy) return
+        scope.launch {
+            busy=true;message=null
+            try { block() } catch(e: CancellationException) { throw e }
+            catch(e: Exception) { message=e.message ?: "요청 실패 · 연결을 확인하세요" }
+            finally { busy=false;rows=records.all() }
+        }
+    }
+    fun client(): RouteServerClient {
+        val c=RouteServerClient(server,token)
+        settings.edit().putString("url",c.base).apply();RouteServerSession.token=token
+        return c
+    }
+    Column(Modifier.fillMaxSize().padding(horizontal=12.dp)) {
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+            TextButton(onClick=onBack,enabled=!busy) { Text("저장한 공유 경로") }
+            Text("서버 · 내 기록",Modifier.padding(top=12.dp),style=MaterialTheme.typography.titleMedium)
+        }
+        OutlinedTextField(server,{server=it},label={Text("팀 서버 주소")},singleLine=true,enabled=!busy,modifier=Modifier.fillMaxWidth())
+        OutlinedTextField(token,{token=it},label={Text("APP_TOKEN · 디스크 저장 안 함")},singleLine=true,visualTransformation=PasswordVisualTransformation(),enabled=!busy,modifier=Modifier.fillMaxWidth())
+        Text("휴대폰도 Tailscale 연결이 필요합니다. 관리자 토큰은 넣지 마세요.",style=MaterialTheme.typography.bodySmall)
+        Row {
+            TextButton(onClick={tab=0},enabled=!busy) { Text("서버 경로") }
+            TextButton(onClick={tab=1;rows=records.all()},enabled=!busy) { Text("내 이동 기록") }
+            TextButton(enabled=!busy,onClick={if(ready()) operation {
+                val c=client();val value=withContext(Dispatchers.IO) { c.catalog() }
+                withContext(Dispatchers.IO) { shared.markWithdrawn(value.withdrawn) }
+                catalog=value;message="공개 경로 ${value.routes.size}개 · 철회 상태 갱신됨"
+            }}) { Text("목록 새로고침") }
+        }
+        if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        message?.let { Text(it,style=MaterialTheme.typography.bodySmall) }
+        if(tab==0) {
+            OutlinedTextField(query,{query=it},label={Text("이름·출발 위치·목적지 검색")},singleLine=true,modifier=Modifier.fillMaxWidth())
+            val here=state.location.fix?.takeIf { state.location.canFollow }?.let { projectWgs84(it.latitude,it.longitude,model.campus.originLatitude,model.campus.originLongitude) }
+            fun distance(r: RouteListing)=here?.distance(projectWgs84(r.start.latitude,r.start.longitude,model.campus.originLatitude,model.campus.originLongitude))
+            val list=catalog?.routes.orEmpty().filter { r -> (r.title+" "+r.startLabel+" "+model.campus.destinations.firstOrNull { it.id==r.destinationId }?.name).contains(query,ignoreCase=true) }
+                .sortedBy { distance(it) ?: Double.MAX_VALUE }
+            if(catalog==null) Text("서버 목록을 받아 원하는 경로를 기기에 저장하세요. 저장 후에는 오프라인으로 안내할 수 있습니다.",Modifier.padding(12.dp))
+            else if(list.isEmpty()) Text("공개된 경로 또는 검색 결과가 없습니다.",Modifier.padding(12.dp))
+            LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                items(list,key={it.id}) { r ->
+                    Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
+                        Text(r.title,style=MaterialTheme.typography.titleMedium)
+                        Text("${r.startLabel} → ${model.campus.destinations.firstOrNull { it.id==r.destinationId }?.name ?: "알 수 없는 목적지"}")
+                        Text("${r.length.roundToInt()}m · ${if(r.kind=="polyline") "샛길 포함" else "지도 보행로"}"+(distance(r)?.let { " · 출발점까지 ${it.roundToInt()}m" } ?: ""))
+                        val compatible=r.kind!="graph" || r.mapVersion==model.campus.version
+                        TextButton(enabled=!busy && compatible,onClick={if(ready()) operation {
+                            val c=client()
+                            val route=withContext(Dispatchers.IO) {
+                                val decoded=ServerRouteCodec.detail(c.detail(r.id),model.campus)
+                                require(decoded.id==r.id) { "요청한 경로와 응답이 다릅니다." }
+                                shared.save(decoded);decoded
+                            }
+                            message="기기에 저장됨";onSaved(route.id)
+                        }}) { Text(if(compatible) "받아서 저장" else "지도 업데이트 필요") }
+                    } }
+                }
+            }
+        } else {
+            Text("실제 GPS 이동 기록만 제출합니다. 서버 접수와 관리자 공개는 별개입니다.",style=MaterialTheme.typography.bodySmall)
+            LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                items(rows,key={it["body"].asJsonObject["client_submission_id"].asString}) { row ->
+                    val body=row["body"].asJsonObject;val id=body["client_submission_id"].asString
+                    val status=row["state"].asString
+                    Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
+                        Text(body["title"].asString,style=MaterialTheme.typography.titleMedium)
+                        val label=when(status) { "recording" -> if(active==id) "기록 중" else "중단된 기록"; "submitted" -> "서버 제출됨 · ${row["status"]?.asString ?: "공개 대기"}"; "unknown" -> "응답 미확인 · 같은 내용으로 재전송 가능"; "rejected" -> "서버 형식 거부"; "queued" -> "제출 대기"; else -> "기기에 보관 중" }
+                        Text("GPS ${body.getAsJsonArray("position_estimates").size()}점 · $label")
+                        Row {
+                            TextButton(enabled=!busy && active!=id && !row.has("candidate_id") && status!="rejected",onClick={
+                                if(status=="recording") records.mark(id,"ready")
+                                submitting=records.read(id);segmentIndex=0;title=body["title"].asString;description=body["description"].asString
+                            }) { Text("검토·제출") }
+                            if(row.has("candidate_id")) TextButton(enabled=!busy,onClick={if(ready()) operation {
+                                val c=client();message=withContext(Dispatchers.IO) { records.refreshStatus(id,c) }
+                            }}) { Text("상태 확인") }
+                            TextButton(enabled=!busy && active!=id,onClick={deleting=id}) { Text("기기에서 삭제") }
+                        }
+                    } }
+                }
+            }
+        }
+    }
+    submitting?.let { row ->
+        val frozen=row.has("server")
+        AlertDialog(onDismissRequest={if(!busy) submitting=null},title={Text("이동 기록 서버 제출")},text={Column(Modifier.heightIn(max=400.dp).verticalScroll(rememberScrollState())) {
+            val segments=row["body"].asJsonObject.getAsJsonArray("position_estimates").groupBy { it.asJsonObject["segment"].asInt }.values.toList()
+            if(segments.isNotEmpty()) {
+                val points=segments[segmentIndex.coerceIn(0,segments.lastIndex)].mapIndexed { i,v ->
+                    val p=v.asJsonObject;val lat=p["latitude"].asDouble;val lon=p["longitude"].asDouble
+                    Node("record-$i",projectWgs84(lat,lon,model.campus.originLatitude,model.campus.originLongitude),"기록점",lat,lon)
+                }
+                Text("기록 구간 ${segmentIndex+1}/${segments.size} · 끊긴 구간은 연결하지 않습니다",style=MaterialTheme.typography.bodySmall)
+                if(points.size>=2) CampusMapPanel(model.campus,Route(points,points.zipWithNext().sumOf { (a,b)->a.position.distance(b.position) }),null,
+                    kr.ac.campusroute.location.MapLocationState(kr.ac.campusroute.location.LocationCondition.WAITING),Modifier.fillMaxWidth().height(160.dp),{}, {}, {},initiallyFollowing=false)
+                if(segments.size>1) TextButton(onClick={segmentIndex=(segmentIndex+1)%segments.size}) { Text("다음 기록 구간") }
+            }
+            OutlinedTextField(title,{title=it.take(100)},label={Text("경로 이름")},enabled=!frozen && !busy)
+            OutlinedTextField(description,{description=it.take(10000)},label={Text("설명")},enabled=!frozen && !busy,maxLines=4)
+            Text("저장된 GPS 위치·시각·정확도·목적지가 팀 서버에 전송됩니다. 관리자가 검토·공개해야 다른 사용자가 받을 수 있습니다. 재전송은 처음 제출한 내용과 ID를 유지합니다.",style=MaterialTheme.typography.bodySmall)
+        }},confirmButton={TextButton(enabled=!busy,onClick={if(ready()) operation {
+            val c=client();val id=row["body"].asJsonObject["client_submission_id"].asString
+            message=withContext(Dispatchers.IO) { records.send(id,c,title.trim(),description) };submitting=null
+        }}) { Text("동의하고 제출") }},dismissButton={TextButton(enabled=!busy,onClick={submitting=null}) { Text("취소") }})
+    }
+    deleting?.let { id -> AlertDialog(onDismissRequest={deleting=null},title={Text("기기 기록 삭제")},text={Text("기기의 기록만 삭제합니다. 이미 제출한 서버 기록이나 공개 경로는 삭제되지 않습니다.")},confirmButton={TextButton(onClick={operation { withContext(Dispatchers.IO) { records.delete(id) };deleting=null }},enabled=!busy) { Text("삭제") }},dismissButton={TextButton(onClick={deleting=null}) { Text("취소") }}) }
+}

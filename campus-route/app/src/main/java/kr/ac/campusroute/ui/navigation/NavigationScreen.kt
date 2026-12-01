@@ -62,7 +62,7 @@ fun NavigationScreen(model: CampusViewModel, state: CampusState, headingDegrees:
         Column(Modifier.fillMaxSize()) {
             Surface(tonalElevation=2.dp) {
                 Column(Modifier.fillMaxWidth().heightIn(max=headerLimit).verticalScroll(rememberScrollState()).padding(horizontal=16.dp,vertical=8.dp)) {
-                    Text(if(route.origin == RouteOrigin.SHARED) "공유받은 경로 안내" else "현재 위치로 안내 중", style=MaterialTheme.typography.labelLarge,
+                    Text(if(state.sharedApproach) "공유 시작점까지 안내" else if(route.origin == RouteOrigin.SHARED) "공유받은 경로 안내" else "현재 위치로 안내 중", style=MaterialTheme.typography.labelLarge,
                         color=if(route.origin == RouteOrigin.SHARED) Color(0xFF16834A) else MaterialTheme.colorScheme.primary)
                     Text(if(pose.arrived) "목적지 인근 도착" else if(!usable) "정확한 위치 수신 대기" else if(state.offRoute) "경로 이탈" else "${ceil(pose.nextDistance).toInt()}m · ${pose.instruction}",style=MaterialTheme.typography.titleLarge)
                     Text("${model.campus.destinations.first { it.id == state.destination }.name} · 남은 거리 ${ceil(pose.remaining).toInt()}m",style=MaterialTheme.typography.bodyMedium)

@@ -43,7 +43,7 @@ class GuidanceTracker(line: List<Point>, private val policy: OffRoutePolicy) {
         if(arrived || !fix.valid || last!=null && fix.measuredAtMs<=last) return current()
         lastMeasuredAtMs=fix.measuredAtMs
         val accuracy=fix.accuracyMetres!!
-        val match=matchLine(line,fix.position)
+        val match=matchLineContinuously(line,fix.position,travelled.takeIf { last!=null })
         var recalculate=false
         if(match.offset>maxOf(GuidanceCriteria.OFF_ROUTE_MIN_DISTANCE_METRES,accuracy)) {
             offCount++

@@ -12,6 +12,13 @@ class GuidanceTrackerTest {
     private fun offLine(time: Long)=fix(50.0,-40.0,time)
     private fun atEnd(time: Long)=fix(100.0,95.0,time)
 
+    @Test fun returningOnSameLineKeepsOrderedProgress() {
+        val t=tracker(OffRoutePolicy.SHOW_ONLY,listOf(Point(0.0,0.0),Point(100.0,0.0),Point(0.0,0.0)))
+        t.update(fix(0.0,0.0,1));t.update(fix(50.0,0.0,2));t.update(fix(100.0,0.0,3))
+        assertEquals(150.0,t.update(fix(50.0,0.0,4)).travelledMetres,.001)
+        assertFalse(t.update(fix(0.0,0.0,5)).arrived)
+        assertTrue(t.update(fix(0.0,0.0,6)).arrived)
+    }
     @Test fun progressIsMeasuredAlongAPlainPointLine() {
         val update=tracker().update(fix(97.0,30.0,1))
         assertEquals(130.0,update.travelledMetres,.001); assertEquals(70.0,update.remainingMetres,.001)

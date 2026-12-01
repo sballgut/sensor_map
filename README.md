@@ -9,3 +9,7 @@
 - [검증 기록](campus-route/docs/VALIDATION.md)
 
 BLE 경로 패턴 보조 확인을 standalone 안내에 추가했습니다. [설계와 제한](campus-route/docs/BLE_ROUTE_PATTERNS.md)을 참고하세요. BLE 위치 융합·기록/서버 연동과 실외 보행 현장 검증은 별도입니다.
+
+## 서버 경로 공유 연동
+
+campus-route 앱에서 GPS 이동 기록에 동의한 뒤 기록을 검토·제출할 수 있습니다. 관리자 공개 후 다른 기기에서 경로를 받아 오프라인 재현합니다. [사용법과 실제 지원 범위](campus-route/docs/SERVER_ROUTE_SHARING.md)를 참고하세요. 휴대폰 Tailscale과 APP_TOKEN이 필요하며 관리자 토큰은 앱에 넣지 않습니다.

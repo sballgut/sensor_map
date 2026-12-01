@@ -21,6 +21,14 @@ class SharedRouteStore(context: Context, private val campus: Campus) {
         write(listOf(route)+old)
         return route
     }
+    fun save(route: SharedRoute) {
+        route.resolve(campus)
+        val old=read(); require(old.none { it.id==route.id }) { "이미 저장한 경로입니다." }
+        require(old.size<100) { "최대 100개까지 보관합니다." }
+        write(listOf(route)+old)
+    }
+    fun withdrawn(): Set<String> = preferences.getStringSet("withdrawn",emptySet())!!.toSet()
+    fun markWithdrawn(ids: Set<String>) { check(preferences.edit().putStringSet("withdrawn",withdrawn()+ids).commit()) }
     fun delete(id: String) { write(read().filterNot { it.id==id }) }
     private fun write(routes: List<SharedRoute>) {
         val array=JSONArray(); routes.forEach { array.put(encode(it)) }
@@ -29,7 +37,8 @@ class SharedRouteStore(context: Context, private val campus: Campus) {
     private fun decode(json: JSONObject): SharedRoute {
         require(json.getInt("schemaVersion")==1) { "지원하지 않는 공유 파일 버전입니다." }
         val ids=json.getJSONArray("nodeIds")
-        return SharedRoute(json.getString("id"),json.getString("title"),json.getString("destinationId"),json.getString("mapVersion"),(0 until ids.length()).map { ids.getString(it) })
+        return SharedRoute(json.getString("id"),json.getString("title"),json.getString("destinationId"),json.getString("mapVersion"),(0 until ids.length()).map { ids.getString(it) },
+            json.optJSONArray("polyline")?.let { a -> (0 until a.length()).map { i -> val p=a.getJSONArray(i); GeoPoint(p.getDouble(0),p.getDouble(1)) } } ?: emptyList(),json.optString("startLabel"),json.optString("note"))
     }
-    private fun encode(route: SharedRoute)=JSONObject().put("schemaVersion",1).put("id",route.id).put("title",route.title).put("destinationId",route.destinationId).put("mapVersion",route.mapVersion).put("nodeIds",JSONArray(route.nodeIds))
+    private fun encode(route: SharedRoute)=JSONObject().put("schemaVersion",1).put("id",route.id).put("title",route.title).put("destinationId",route.destinationId).put("mapVersion",route.mapVersion).put("nodeIds",JSONArray(route.nodeIds)).put("polyline",JSONArray().apply { route.polyline.forEach { put(JSONArray(listOf(it.latitude,it.longitude))) } }).put("startLabel",route.startLabel).put("note",route.note)
 }

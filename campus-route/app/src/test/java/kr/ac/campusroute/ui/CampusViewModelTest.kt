@@ -195,6 +195,23 @@ class CampusViewModelTest {
         val model=model(); model.select("goal"); model.at(50.0,0.0,source="network",ageMs=5001)
         model.start(); assertFalse(model.state.value.navigating)
     }
+    @Test fun sharedCanStartAtMiddleWithoutChangingItsGeometry() {
+        val model=model();model.at(150.0,0.0)
+        model.startShared(SharedRoute("s","shared","goal","v",listOf("a","b")))
+        assertTrue(model.state.value.navigating)
+        assertFalse(model.state.value.sharedApproach)
+        assertEquals(listOf("a","b"),model.state.value.route!!.nodes.map { it.id })
+        assertEquals(150.0,model.state.value.travelled,.01)
+    }
+    @Test fun approachSwitchesToExactSharedLine() {
+        val model=model();model.at(150.0,-100.0)
+        model.startShared(SharedRoute("s","shared","goal","v",listOf("a","b")))
+        assertTrue(model.state.value.sharedApproach)
+        model.at(20.0,0.0)
+        assertFalse(model.state.value.sharedApproach)
+        assertEquals(RouteOrigin.SHARED,model.state.value.route!!.origin)
+        assertEquals(listOf("a","b"),model.state.value.route!!.nodes.map { it.id })
+    }
     @Test fun departureStillAcceptsNetworkFix() {
         val model=model(); model.select("goal"); model.at(50.0,0.0,source="network"); model.start()
         assertTrue(model.state.value.navigating)

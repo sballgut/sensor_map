@@ -26,6 +26,8 @@ import kr.ac.campusroute.ui.map.DestinationSearchScreen
 import kr.ac.campusroute.ui.map.rememberDeviceLocation
 import kr.ac.campusroute.ui.navigation.NavigationScreen
 import kr.ac.campusroute.ble.BleRoutePanel
+import kr.ac.campusroute.ui.shared.RouteRecordBar
+import kr.ac.campusroute.sharing.RouteRecordingService
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -42,6 +44,10 @@ class MainActivity : ComponentActivity() {
                     override fun <T : ViewModel> create(modelClass: Class<T>): T = CampusViewModel(AssetCampusRepository(assets).load()) as T
                 })
                 val state by model.state.collectAsStateWithLifecycle()
+                LaunchedEffect(state.navigating,state.arrived) {
+                    if ((!state.navigating || state.arrived) && RouteRecordingService.active.value!=null)
+                        startService(android.content.Intent(this@MainActivity,RouteRecordingService::class.java).setAction(RouteRecordingService.STOP))
+                }
                 val location = rememberDeviceLocation()
                 LaunchedEffect(location.state) { model.updateLocation(location.state) }
                 val displayLocation=location.copy(state=state.location,headingDegrees=location.headingDegrees.takeIf { state.location.canFollow })
@@ -60,6 +66,7 @@ class MainActivity : ComponentActivity() {
                                 if (!state.mapPreview) NavigationScreen(model, state, displayLocation.headingDegrees)
                                 else HomeScreen(model, state, displayLocation)
                             }
+                            RouteRecordBar(model, state)
                             BleRoutePanel(model, state)
                         }
                         else if (searching) DestinationSearchScreen(model, onBack={ searching=false }, onSelected={
