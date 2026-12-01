@@ -11,14 +11,16 @@ fun projectSegment(point: Point, a: Point, b: Point): Pair<Point, Double> {
     val t=if(denominator==0.0) 0.0 else (((point.x-a.x)*dx+(point.y-a.y)*dy)/denominator).coerceIn(0.0,1.0)
     return a.interpolate(b,t) to t
 }
-fun matchRoute(route: Route, position: Point): RouteMatch {
+fun matchRoute(route: Route, position: Point): RouteMatch = matchLine(route.nodes.map { it.position },position)
+/** Closest point on the whole line; on a tie the earlier part wins. */
+fun matchLine(line: List<Point>, position: Point): RouteMatch {
     var distance=0.0
-    var best=RouteMatch(route.nodes.first().position,0.0,position.distance(route.nodes.first().position))
-    route.nodes.zipWithNext().forEach { (a,b) ->
-        val (point,t)=projectSegment(position,a.position,b.position)
+    var best=RouteMatch(line.first(),0.0,position.distance(line.first()))
+    line.zipWithNext().forEach { (a,b) ->
+        val (point,t)=projectSegment(position,a,b)
         val offset=point.distance(position)
-        if(offset<best.offset) best=RouteMatch(point,distance+a.position.distance(b.position)*t,offset)
-        distance+=a.position.distance(b.position)
+        if(offset<best.offset) best=RouteMatch(point,distance+a.distance(b)*t,offset)
+        distance+=a.distance(b)
     }
     return best
 }
@@ -32,12 +34,14 @@ fun routeFromPosition(campus: Campus, position: Point, destination: String, plan
 class ArrivalTracker {
     private var lastTimestamp: Long?=null
     private var count=0
-    fun update(route: Route, point: Point, match: RouteMatch, accuracy: Double, timestamp: Long): Boolean {
+    fun update(route: Route, point: Point, match: RouteMatch, accuracy: Double, timestamp: Long): Boolean =
+        update(route.nodes.last().position,route.geometricDistance,point,match,accuracy,timestamp)
+    fun update(end: Point, length: Double, point: Point, match: RouteMatch, accuracy: Double, timestamp: Long): Boolean {
         if(timestamp==lastTimestamp) return count>=GuidanceCriteria.ARRIVAL_CONSECUTIVE_FIXES
         lastTimestamp=timestamp
         val close=accuracy<=GuidanceCriteria.ARRIVAL_MAX_ACCURACY_METRES &&
-            point.distance(route.nodes.last().position)<=GuidanceCriteria.ARRIVAL_END_RADIUS_METRES &&
-            route.geometricDistance-match.along<=GuidanceCriteria.ARRIVAL_MAX_REMAINING_METRES
+            point.distance(end)<=GuidanceCriteria.ARRIVAL_END_RADIUS_METRES &&
+            length-match.along<=GuidanceCriteria.ARRIVAL_MAX_REMAINING_METRES
         count=if(close) count+1 else 0
         return count>=GuidanceCriteria.ARRIVAL_CONSECUTIVE_FIXES
     }

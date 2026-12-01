@@ -1,4 +1,4 @@
-# C-1 인계 문서 (작성 중: 4.2까지)
+# C-1 인계 문서 (작성 중: 4.3까지)
 
 ## 기준값 (4.1)
 
@@ -27,18 +27,45 @@ when (val result = planFromPosition(campus, position, destination.nodeId)) {
 
 - `OffWalkway`는 30m를 넘을 때다. 정확히 30m는 출발할 수 있다. 방향은 라디안이며 북쪽 0, 동쪽이 양수다.
 - 건물 윤곽 안이면 보행로 거리보다 `InsideBuilding`이 우선한다. 지점 ID로 시작하면 건물 검사를 하지 않는다.
-- 지도에 통행 가능한 구간이 하나도 없거나 지점 ID가 지도에 없으면 `NoConnectedPath`다.
 - `routeFromPosition`은 `@Deprecated`다. 실패 이유를 알 수 없으므로 새 코드에서는 `planFromPosition`을 쓴다. 기존 시험 때문에 남겨 두었다.
+
+## 안내 판정기 (4.3 · RF-16, 17)
+
+`routing/GuidanceTracker.kt` (순수 Kotlin). 선은 지도 좌표 점의 목록이면 되고 지점 ID는 필요 없다. 선이 바뀌면 판정기를 새로 만든다.
+
+```kotlin
+val tracker = GuidanceTracker(points, OffRoutePolicy.SHOW_ONLY)   // C-2 공유 경로
+// 기본 경로: GuidanceTracker(route.nodes.map { it.position }, OffRoutePolicy.RECALCULATE)
+
+val fix = GuidanceFix(mapPoint, accuracy, elapsedRealtimeMs, valid = isValidFix(source, ageMs, accuracy))
+val update = tracker.update(fix)
+// update.travelledMetres / remainingMetres / offRoute / arrived / recalculate
+```
+
+| 방식 | 연속 3회 이탈 |
+|---|---|
+| `RECALCULATE` | `offRoute=true`, 그 갱신에서만 `recalculate=true`. 계속 벗어나 있으면 3회마다 다시 낸다 |
+| `SHOW_ONLY` | `offRoute=true`만. `recalculate`는 항상 `false` |
+
+- `valid`는 호출하는 쪽이 `isValidFix`(gps, 0~5초, 30m 이내)로 정한다. 유효하지 않은 위치는 진행과 횟수를 바꾸지 않는다.
+- `measuredAtMs`는 측정 시각이다. 이미 판정한 시각과 같거나 더 이른 위치는 무시한다.
+- `offRoute`는 3회째에 켜지고, 유효 위치가 선으로 한 번 돌아오면 꺼진다. 벗어난 위치는 진행을 바꾸지 않는다.
+- 도착은 선의 마지막 점 기준이며 한 번 도착하면 바뀌지 않는다.
+- `resetArrivalCount()`는 안내를 잠시 멈출 때 도착 횟수만 0으로 되돌린다.
+- `current()`는 위치를 넣지 않고 지금 상태를 돌려준다.
+- `matchRoute`는 `matchLine`(좌표의 선)을 부르고, `ArrivalTracker`는 판정기 안에서 재사용한다.
 
 ## 개선 후보
 
+- `matchLine`은 선 전체에서 가장 가까운 곳을 고르고, 거리가 같으면 앞쪽을 고른다(기존 `matchRoute`와 같음). 같은 길을 되돌아오는 선이나 교차하는 선에서는 진행이 다른 구간으로 튈 수 있다. 갔다가 그대로 되돌아오는 선은 끝에서 도착하지 못할 수 있다. C-2가 이런 선을 받는다면 직전 진행 위치를 고려하는 맞추기가 필요하다.
+
 - 가장 가까운 보행로 하나만 시도한다. 그 길이 끊긴 연결망에 속하면, 30m 안에 이어진 큰 길이 있어도 `NoConnectedPath`가 된다. 현재 지도는 1,543개 지점의 큰 연결망 밖에 작은 연결망이 6개(16, 5, 2, 2, 2, 2개) 있다. 과학기술도서관, 은하수식당(교직원), 특고압 변전실 인근 목적지도 큰 연결망 밖에 있다.
 
-## 지시서와 다르게 한 것
+## 지시서와 다르게/추가로 정한 것
 
-아래는 결정된 사항이며 4.4에서 구현한다.
-
-- 3.2의 예외: 안내 중 건물 안으로 추정되면(정확도 원 전체가 건물 윤곽 안) 유효 위치라도 판정기에 넣지 않는다. 진행을 멈추고 도착 횟수는 0으로 되돌리며 이탈 횟수는 유지한다.
+- 추가(4.2): 지도에 통행 가능한 구간이 하나도 없는 경우와 없는 지점 ID로 계산하는 경우는 `NoConnectedPath`로 처리한다.
+- 추가(4.3): 이탈 표시는 연속 3회 뒤에 한다. 측정 시각이 이미 판정한 것보다 이른 위치도 무시한다. 도착은 한 번 정해지면 유지한다.
+- 다름(3.2의 예외, 4.4에서 구현): 안내 중 건물 안으로 추정되면(정확도 원 전체가 건물 윤곽 안) 유효 위치라도 판정기에 넣지 않는다. 진행을 멈추고 도착 횟수는 0으로 되돌리며 이탈 횟수는 유지한다.
 
 ## 담당별 전달 사항
 
