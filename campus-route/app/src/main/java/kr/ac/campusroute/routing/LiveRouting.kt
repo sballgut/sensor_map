@@ -1,7 +1,8 @@
 package kr.ac.campusroute.routing
 
-import kr.ac.campusroute.domain.model.*
-import kotlin.math.*
+import kr.ac.campusroute.domain.model.Campus
+import kr.ac.campusroute.domain.model.Point
+import kr.ac.campusroute.domain.model.Route
 
 data class RouteMatch(val position: Point, val along: Double, val offset: Double)
 fun projectSegment(point: Point, a: Point, b: Point): Pair<Point, Double> {
@@ -22,25 +23,10 @@ fun matchRoute(route: Route, position: Point): RouteMatch {
     return best
 }
 
-/** Start on the nearest accessible edge, preserving its direction and cost. No invented connector. */
-fun routeFromPosition(campus: Campus, position: Point, destination: String, planner: RoutePlanner=AStar()): Route? {
-    if(campus.buildings.any { footprintContains(position,it.footprint) }) return null
-    val edge=campus.edges.filter { it.accessible }.minByOrNull {
-        projectSegment(position,campus.byId.getValue(it.from).position,campus.byId.getValue(it.to).position).first.distance(position)
-    } ?: return null
-    val a=campus.byId.getValue(edge.from); val b=campus.byId.getValue(edge.to)
-    val (point,t)=projectSegment(position,a.position,b.position)
-    if(point.distance(position)>GuidanceCriteria.MAX_START_DISTANCE_METRES) return null
-    if(t<.000001) return planner.find(campus,a.id,destination)
-    if(t>.999999) return planner.find(campus,b.id,destination)
-    val start=Node("__live_start__",point,"현재 위치 인근 보행로")
-    val additions=buildList {
-        add(Edge(start.id,b.id,edge.distance*(1-t),directed=true))
-        if(!edge.directed) add(Edge(start.id,a.id,edge.distance*t,directed=true))
-    }
-    val graph=campus.copy(nodes=campus.nodes+start,edges=campus.edges+additions)
-    return planner.find(graph,start.id,destination)
-}
+/** Null hides why planning failed. Kept for existing callers and tests only. */
+@Deprecated("Use planFromPosition, which reports why no route was found.", ReplaceWith("planFromPosition(campus, position, destination, planner)"))
+fun routeFromPosition(campus: Campus, position: Point, destination: String, planner: RoutePlanner=AStar()): Route? =
+    (planFromPosition(campus,position,destination,planner) as? DepartureResult.Found)?.route
 
 /** Arrival requires proximity to the end AND progress near the end, on two distinct good fixes. */
 class ArrivalTracker {
