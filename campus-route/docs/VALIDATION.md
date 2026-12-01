@@ -1,5 +1,15 @@
 # 검증 기록
 
+## 2026-12-02 C-2 공유 경로 다지기 (work/c2-shared-route)
+
+- 합치기 커밋 뒤에 항목별 커밋 5개(보관소, 시작 차단, 검색 함수, 시작 판정, 검사 사유)를 더했다. 내용은 C2_HANDOFF.md에 있다.
+- `:app:testDebugUnitTest :app:assembleDebug :app:lintDebug` 성공. JVM 시험 278개 통과, 실패/오류 0(합친 뒤 204개 + 새 시험 74개). 합친 시점의 시험은 지우거나 기대값을 바꾸지 않았다. lint 오류 0, 경고 17.
+- Python 시험 8개 통과(`python -X utf8 -m unittest discover -s tools -p 'test_*.py'`).
+- 지시서의 두 예제 응답(지도 위 경로 r-0007, 샛길 포함 경로 r-0009)과 목록 예제를 앱의 기본 지도로 읽어 저장하는 것을 단위 시험으로 확인했다. 실제 서버에 접속하지는 않았다.
+- 서버 목록 화면의 검색을 새 함수로 바꾸는 일은 하지 않았다(목적지 이름 검색이 없어지는 점의 확인 대기). 함수와 시험만 있다.
+- 기기 설치, 화면 조작, 야외 보행 확인은 수행하지 않았다. 빌드와 단위 시험 결과만이다.
+- 환경은 아래 합치기 항목과 같다(한글 없는 경로로 복사해 실행).
+
 ## 2026-12-02 work/c1-direct-start 합치기 (work/c2-shared-route)
 
 - `feature-main_app`(04afb55)에 `work/c1-direct-start`(de278ac)를 합쳤다. 충돌은 `routing/Departure.kt` 1곳, `ui/CampusViewModel.kt` 8곳, `routing/DepartureTest.kt` 1곳이었다.
