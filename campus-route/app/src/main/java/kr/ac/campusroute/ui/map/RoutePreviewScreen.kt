@@ -6,7 +6,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.ui.platform.LocalContext
 import kr.ac.campusroute.sharing.SharedRouteStore
-import kr.ac.campusroute.sharing.resolve
+import kr.ac.campusroute.sharing.StoredRouteStatus
 import kr.ac.campusroute.ui.shared.RouteExchangeScreen
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -25,20 +25,22 @@ import kotlin.math.ceil
 fun RoutePreviewScreen(model: CampusViewModel, state: CampusState, location: DeviceLocationBinding) {
     val context=LocalContext.current
     val store=remember(context,model.campus) { SharedRouteStore(context,model.campus) }
-    var routes by remember { mutableStateOf(store.read()) }
+    var routes by remember { mutableStateOf(store.entries()) }
     var selectedId by remember(state.destination) { mutableStateOf<String?>(null) }
     var exchange by remember { mutableStateOf(false) }
     var show3d by remember { mutableStateOf(false) }
-    val selected=routes.firstOrNull { it.id==selectedId && it.destinationId==state.destination && it.id !in store.withdrawn() }
-    val displayedRoute=remember(selected,state.route) { selected?.resolve(model.campus) ?: state.route }
+    // Withdrawn and unusable routes are not offered here; the shared-routes tab lists them with the reason.
+    val offered=routes.filter { it.status==StoredRouteStatus.USABLE && it.route!=null && it.shared?.destinationId==state.destination }
+    val selected=offered.firstOrNull { it.key==selectedId }
+    val displayedRoute=selected?.route ?: state.route
     val accent=if(selected==null) Color(0xFF2166F3) else Color(0xFF16834A)
     if(exchange) {
-        RouteExchangeScreen(model,state,onBack={exchange=false;routes=store.read()},onSaved={
-            routes=store.read();selectedId=it;exchange=false
+        RouteExchangeScreen(model,state,onBack={exchange=false;routes=store.entries()},onSaved={
+            routes=store.entries();selectedId=it;exchange=false
         })
         return
     }
-    val destination=model.campus.destinations.firstOrNull { it.id==(selected?.destinationId ?: state.destination) }?.name ?: "목적지"
+    val destination=model.campus.destinations.firstOrNull { it.id==(selected?.shared?.destinationId ?: state.destination) }?.name ?: "목적지"
     var mapKey by remember { mutableIntStateOf(0) }
     var fullRoute by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
@@ -58,7 +60,7 @@ fun RoutePreviewScreen(model: CampusViewModel, state: CampusState, location: Dev
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             key(displayedRoute,mapKey) {
-                CampusMapPanel(model.campus,displayedRoute,selected?.destinationId ?: state.destination,location.state,Modifier.fillMaxSize(),
+                CampusMapPanel(model.campus,displayedRoute,selected?.shared?.destinationId ?: state.destination,location.state,Modifier.fillMaxSize(),
                     onDestinationSelected={},onRequestLocation=location.requestPermission,onOpenLocationSettings=location.openSettings,
                     permissionDenied=location.denied,headingDegrees=location.headingDegrees,initiallyFollowing=!fullRoute,initially3d=show3d,on3dChanged={show3d=it})
             }
@@ -73,9 +75,9 @@ fun RoutePreviewScreen(model: CampusViewModel, state: CampusState, location: Dev
                             selectedId=null;model.clearMessage()
                         }
                     }
-                    items(routes.filter { it.destinationId==state.destination && it.id !in store.withdrawn() },key={it.id}) { shared ->
-                        PreviewRouteCard(shared.title,shared.resolve(model.campus).geometricDistance,selected?.id==shared.id,Color(0xFF16834A)) {
-                            selectedId=shared.id;model.clearMessage()
+                    items(offered,key={it.key}) { stored ->
+                        PreviewRouteCard(stored.title,stored.route?.geometricDistance,selected?.key==stored.key,Color(0xFF16834A)) {
+                            selectedId=stored.key;model.clearMessage()
                         }
                     }
                     item {
@@ -89,7 +91,8 @@ fun RoutePreviewScreen(model: CampusViewModel, state: CampusState, location: Dev
                 }
                 state.message?.let { Text(it,style=MaterialTheme.typography.bodySmall) }
                 Button(onClick={
-                    if(selected==null) model.start() else model.startShared(selected)
+                    val shared=selected?.shared
+                    if(shared==null) model.start() else model.startShared(shared)
                 },enabled=!state.planning,
                     modifier=Modifier.fillMaxWidth().heightIn(min=52.dp),shape=RoundedCornerShape(14.dp),
                     colors=ButtonDefaults.buttonColors(containerColor=accent)) { Text(if(selected==null) "안내 시작" else "공유 경로 안내 시작") }

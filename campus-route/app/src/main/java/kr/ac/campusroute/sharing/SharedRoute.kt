@@ -4,8 +4,12 @@ import kr.ac.campusroute.domain.model.*
 
 data class SharedRoute(val id: String, val title: String, val destinationId: String, val mapVersion: String, val nodeIds: List<String>, val polyline: List<GeoPoint> = emptyList(), val startLabel: String = "", val note: String = "")
 
-/** Received IDs must resolve to this map and traverse existing allowed edges in order. */
-fun SharedRoute.resolve(campus: Campus): Route {
+/**
+ * Received IDs must resolve to this map and traverse existing allowed edges in order.
+ * [requireMapVersion] is true for the check before saving. A route already stored is checked without it, so that
+ * after a map change it stays usable when its nodes still exist and are joined in order.
+ */
+fun SharedRoute.resolve(campus: Campus, requireMapVersion: Boolean = true): Route {
     require(id.isNotBlank() && id.length<=100 && title.isNotBlank() && title.length<=100) { "경로 이름 또는 ID가 올바르지 않습니다." }
     if(polyline.isNotEmpty()) {
         require(nodeIds.isEmpty() && polyline.size in 2..5000) { "좌표선 형식이 올바르지 않습니다." }
@@ -18,7 +22,7 @@ fun SharedRoute.resolve(campus: Campus): Route {
         require(length>0) { "이동 거리가 없는 경로입니다." }
         return Route(nodes,length,RouteOrigin.SHARED)
     }
-    require(mapVersion==campus.version) { "지도 버전이 다릅니다. 현재 지도에 맞는 경로를 받아 주세요." }
+    require(!requireMapVersion || mapVersion==campus.version) { "지도 버전이 다릅니다. 현재 지도에 맞는 경로를 받아 주세요." }
     require(nodeIds.size in 2..5000) { "경로 지점은 2~5000개여야 합니다." }
     val destination=campus.destinations.firstOrNull { it.id==destinationId }
     require(destination!=null && nodeIds.last()==destination.nodeId) { "경로 끝점과 목적지가 일치하지 않습니다." }

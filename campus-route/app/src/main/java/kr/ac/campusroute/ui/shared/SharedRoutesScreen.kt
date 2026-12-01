@@ -37,12 +37,12 @@ fun SharedRoutesScreen(model: CampusViewModel, state: CampusState, location: Dev
 private fun ReceivedRoutesScreen(model: CampusViewModel, state: CampusState, location: DeviceLocationBinding) {
     val context=LocalContext.current
     val store=remember(context,model.campus) { SharedRouteStore(context,model.campus) }
-    var routes by remember { mutableStateOf(store.read()) }
+    // Every stored route with its state; one that cannot be used stays listed with the reason.
+    var routes by remember { mutableStateOf(store.entries()) }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    var pendingDelete by remember { mutableStateOf<SharedRoute?>(null) }
+    var pendingDelete by remember { mutableStateOf<StoredRoute?>(null) }
     var exchange by rememberSaveable { mutableStateOf(false) }
-    var withdrawn by remember { mutableStateOf(store.withdrawn()) }
     var busy by remember { mutableStateOf(false) }
     val scope=rememberCoroutineScope()
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -57,17 +57,18 @@ private fun ReceivedRoutesScreen(model: CampusViewModel, state: CampusState, loc
                     } ?: throw IllegalStateException("파일을 열 수 없습니다.")
                     store.import(bytes.toString(Charsets.UTF_8))
                 }
-                routes=store.read(); selectedId=received.id; model.clearMessage()
+                routes=store.entries(); selectedId=received.id; model.clearMessage()
             } catch(e: CancellationException) { throw e }
               catch(e: Exception) { error=if(e is org.json.JSONException) "공유 경로 JSON 형식이 올바르지 않습니다." else e.message ?: "경로 파일을 가져오지 못했습니다." }
             finally { busy=false }
         }
     }
     if(exchange) {
-        RouteExchangeScreen(model,state,onBack={exchange=false;routes=store.read();withdrawn=store.withdrawn()},onSaved={selectedId=it;routes=store.read();withdrawn=store.withdrawn();exchange=false})
+        RouteExchangeScreen(model,state,onBack={exchange=false;routes=store.entries()},onSaved={selectedId=it;routes=store.entries();exchange=false})
         return
     }
-    val selected=routes.firstOrNull { it.id==selectedId }
+    // Only a usable route opens; a withdrawn or unusable one stays in the list.
+    val selected=routes.firstOrNull { it.key==selectedId && it.status==StoredRouteStatus.USABLE }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(16.dp),horizontalArrangement=Arrangement.SpaceBetween) {
             Text("공유 경로",style=MaterialTheme.typography.headlineSmall)
@@ -84,41 +85,54 @@ private fun ReceivedRoutesScreen(model: CampusViewModel, state: CampusState, loc
                 Text("서버에서 받은 경로도 기기에 보관됩니다. 이동 기록은 안내 화면에서 동의한 경우에만 별도로 저장합니다.",style=MaterialTheme.typography.bodySmall)
             }
             LazyColumn(Modifier.weight(1f),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                items(routes,key={it.id}) { item ->
-                    Card(onClick={ if(item.id !in withdrawn) { selectedId=item.id; model.clearMessage() } },modifier=Modifier.fillMaxWidth()) {
+                items(routes,key={it.key}) { item ->
+                    val usable=item.status==StoredRouteStatus.USABLE
+                    val route=item.route
+                    Card(onClick={ if(usable) { selectedId=item.key; model.clearMessage() } },modifier=Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp)) {
-                            Text(item.title + if(item.id in withdrawn) " · 철회됨" else "",style=MaterialTheme.typography.titleMedium)
-                            Text("공유받은 경로 · ${ceil(item.resolve(model.campus).geometricDistance).toInt()}m",color=Color(0xFF16834A))
-                            Text(model.campus.destinations.first { it.id==item.destinationId }.name,style=MaterialTheme.typography.bodySmall)
+                            Text(item.title + statusLabel(item.status),style=MaterialTheme.typography.titleMedium)
+                            if(usable && route!=null) Text("공유받은 경로 · ${ceil(route.geometricDistance).toInt()}m",color=Color(0xFF16834A))
+                            else Text(item.reason ?: "사용할 수 없는 경로입니다.",color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+                            Text(model.campus.destinations.firstOrNull { it.id==item.shared?.destinationId }?.name ?: "알 수 없는 목적지",style=MaterialTheme.typography.bodySmall)
+                            // A route that cannot be opened is kept until the user removes it here.
+                            if(!usable) TextButton(onClick={pendingDelete=item},enabled=!busy) { Text("삭제") }
                         }
                     }
                 }
             }
         } else {
-            val route=remember(selected) { selected.resolve(model.campus) }
+            val shared=selected.shared!!
+            val route=selected.route!!
             Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),horizontalArrangement=Arrangement.SpaceBetween) {
                 TextButton(onClick={selectedId=null; model.clearMessage()}) { Text("목록으로") }
                 TextButton(onClick={pendingDelete=selected},enabled=!busy) { Text("삭제") }
             }
-            Text(selected.title + if(selected.id in withdrawn) " · 철회됨" else "",Modifier.padding(horizontal=16.dp),style=MaterialTheme.typography.titleLarge)
+            Text(selected.title,Modifier.padding(horizontal=16.dp),style=MaterialTheme.typography.titleLarge)
             Text("공유받은 경로 · ${ceil(route.geometricDistance).toInt()}m",Modifier.padding(horizontal=16.dp),color=Color(0xFF16834A))
-            key(selected.id) {
-                CampusMapPanel(model.campus,route,selected.destinationId,location.state,Modifier.weight(1f).fillMaxWidth(),{},location.requestPermission,location.openSettings,location.denied,location.headingDegrees,initiallyFollowing=false)
+            key(selected.key) {
+                CampusMapPanel(model.campus,route,shared.destinationId,location.state,Modifier.weight(1f).fillMaxWidth(),{},location.requestPermission,location.openSettings,location.denied,location.headingDegrees,initiallyFollowing=false)
             }
             Column(Modifier.padding(16.dp)) {
                 Text("경로 선 30m 이내에서는 해당 구간부터 안내합니다. 멀리 있으면 시작점까지 먼저 안내합니다.",style=MaterialTheme.typography.bodySmall)
                 state.message?.let { Text(it,color=MaterialTheme.colorScheme.error) }
-                Button(onClick={model.startShared(selected)},enabled=selected.id !in withdrawn,modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF16834A))) { Text("이 공유 경로로 안내 시작") }
+                Button(onClick={model.startShared(shared)},enabled=selected.status==StoredRouteStatus.USABLE,modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF16834A))) { Text("이 공유 경로로 안내 시작") }
             }
         }
     }
     pendingDelete?.let { item -> AlertDialog(onDismissRequest={pendingDelete=null},title={Text("공유 경로 삭제")},text={Text("‘${item.title}’을 기기에서 삭제할까요?")},confirmButton={TextButton(onClick={
         scope.launch {
             busy=true
-            try { withContext(Dispatchers.IO) { store.delete(item.id) }; routes=store.read(); selectedId=null; model.clearMessage() }
+            try { withContext(Dispatchers.IO) { store.delete(item.key) }; routes=store.entries(); selectedId=null; model.clearMessage() }
             catch(e: CancellationException) { throw e }
             catch(e: Exception) { error="경로를 삭제하지 못했습니다." }
             finally { busy=false; pendingDelete=null }
         }
     },enabled=!busy) { Text("삭제") }},dismissButton={TextButton(onClick={pendingDelete=null}) { Text("취소") }}) }
+}
+
+private fun statusLabel(status: StoredRouteStatus): String = when(status) {
+    StoredRouteStatus.USABLE -> ""
+    StoredRouteStatus.WITHDRAWN -> " · 철회됨"
+    StoredRouteStatus.MAP_CHANGED -> " · 지도 변경으로 사용 불가"
+    StoredRouteStatus.UNREADABLE -> " · 읽을 수 없음"
 }
