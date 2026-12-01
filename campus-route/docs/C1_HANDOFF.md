@@ -1,4 +1,4 @@
-# C-1 인계 문서 (작성 중: 4.4까지)
+# C-1 인계 문서 (작성 중: 4.5까지)
 
 ## 기준값 (4.1)
 
@@ -77,7 +77,36 @@ val update = tracker.update(fix)
 
 공유 경로 이탈 문구는 기존 그대로다.
 
-화면 담당이 이어서 할 일: `state.offWalkway`의 점을 지도에 표시하기, 기다림을 취소하는 버튼, `NavigationScreen`에 남은 30m 숫자를 `GuidanceCriteria`로 바꾸기. `startShared`의 시작점 30m와 그 안내 문구는 공유 경로 기준이라 C-2에 남겨 두었다.
+화면 담당이 이어서 할 일:
+
+- `state.offWalkway`의 점을 지도에 표시하기.
+- 출발 전 기다림을 취소하는 버튼. 30m 안에 들어오면 안내가 자동으로 시작되므로, 기다리는 중임을 화면에서 알 수 있어야 한다.
+- 캠퍼스 경계 밖이라 다시 계산하지 않을 때의 표시. 지금은 기존 문구("길찾기는 충북대학교 개신캠퍼스 안에서 사용할 수 있습니다.")를 쓴다.
+- 다시 계산하는 동안(`state.planning`)의 표시. 계산 중에 경로로 돌아오면 새 경로 없이 기존 안내가 이어진다.
+- `NavigationScreen`에 남은 30m 숫자를 `GuidanceCriteria`로 바꾸기.
+
+`startShared`의 시작점 30m와 그 안내 문구는 공유 경로 기준이라 C-2에 남겨 두었다.
+
+## 지도 묶음 읽기와 검사 (4.5 · RF-13, 27 일부, 30)
+
+`data/repository/MapBundle.kt`, `CampusJson.kt`, `CampusRepository.kt`
+
+| 이름 | 하는 일 |
+|---|---|
+| `checkBundle(directory)` | 지시서 4.5의 표를 검사한다. 문제 목록을 돌려주며 빈 목록이면 통과다 |
+| `loadBundle(directory)` | 검사한 뒤 `Campus`를 만든다. 실패하면 `InvalidBundleException`(`problems`) |
+| `BundleCampusRepository(installed, fallback)` | 설치된 묶음이 쓸 만하면 그것, 아니면 `fallback` |
+
+```kotlin
+val problems = checkBundle(folder)   // 예: "graph.json: edge references missing node 6339086699"
+val campus = BundleCampusRepository({ installedFolderOrNull() }, AssetCampusRepository(assets)).load()
+```
+
+- 문제는 파일 이름으로 시작한다. 전체 크기처럼 묶음 전체의 문제는 `bundle:`로 시작한다.
+- JSON은 Gson 2.11.0의 엄격 모드로 읽는다. 주석, 작은따옴표, NaN, 뒤에 남은 글자, 잘못된 UTF-8을 거부한다.
+- 기본 지도도 같은 읽기 코드를 쓴다. `startNodeId`가 없으면 첫 번째 지점이 된다.
+- `MainActivity`는 아직 `AssetCampusRepository`만 쓴다. 설치 폴더 위치가 정해지면 동기화 담당이 위 예처럼 연결한다.
+- 실제 지도의 최단 거리 시험(`BundledCampusTest`)의 기대값은 앱의 A*가 아니라 별도 Python Dijkstra로 구했다.
 
 ## 개선 후보
 
@@ -92,10 +121,11 @@ val update = tracker.update(fix)
 - 추가(4.4): 다시 계산이 실패하면 기존 경로를 남기고 사유를 표시한다. 캠퍼스 경계 밖에서는 다시 계산하지 않는다(출발할 때와 같은 조건). 계산하는 동안 경로로 돌아오면 새 경로를 버린다.
 - 추가(4.4): 출발할 때의 위치는 기존 조건(network 허용, 30초)을 유지한다. 안내 중 다시 계산에는 신호를 낸 유효 위치를 쓴다.
 - 추가(4.4): 출발 전 "보행로에서 벗어남"으로 기다리다 30m 안에 들어오면 안내가 자동으로 시작된다. 목적지를 바꾸거나, 길찾기 선택창을 다시 열거나, 탭을 바꾸면 기다림을 취소한다.
+- 추가(4.5): 검사 표를 통과해도 `Campus`를 만들 수 없으면(예: 지점의 `x` 누락, 목적지 0개) 기본 지도를 쓴다. `coverage`가 아예 없는 것은 통과시키고, `boundary`가 빈 목록이면 없는 것으로 본다. `coverage`는 검사만 하고 `Campus`에 담지 않는다.
 - 다름(3.2의 예외): 안내 중 건물 안으로 추정되면(정확도 원 전체가 건물 윤곽 안) 유효 위치라도 판정기에 넣지 않는다. 진행을 멈추고 도착 횟수는 0으로 되돌리며 이탈 횟수는 유지한다.
 
 ## 담당별 전달 사항
 
-- **동기화 담당:** 지도 앱은 묶음 폴더에서 `map.json`, `graph.json`, `destinations.json`, `model.json`을 읽는다. 수집 앱의 `ReleaseInstaller`는 확장자 없이 `map`, `graph`, `destinations`, `model`로 저장하므로 그 폴더를 그대로 쓸 수 없다.
+- **동기화 담당:** 지도 앱은 묶음 폴더에서 `map.json`, `graph.json`, `destinations.json`, `model.json`을 읽는다. 수집 앱의 `ReleaseInstaller`는 확장자 없이 `map`, `graph`, `destinations`, `model`로 저장하므로 그 폴더를 그대로 쓸 수 없다. 설치를 확정하기 전에 `checkBundle`만이 아니라 `loadBundle`까지 성공하는지 확인해야, 설치해 놓고 기본 지도로 돌아가는 일을 피할 수 있다. `MainActivity`에 `BundleCampusRepository`를 연결하는 일도 동기화 담당에게 남겼다.
 - **서버 담당:** `feature/ae-base`의 발행 검사는 파일 존재, 파일당 20MiB, JSON 문법까지만 본다. 지도 버전 일치, 구간 끝 지점, 목적지 지점, 전체 80MiB, 모델 구조 검사는 발행 때 하지 않는다. `shared_routes.py`는 `distance` 0도 허용하지만 지시서는 0보다 커야 한다.
 - **위치 담당:** `AndroidLocationFeed`는 gps와 network 중 최신 하나만 남기므로, 더 늦은 시각의 network 위치 뒤에 온 gps 위치가 버려질 수 있다. `LiveLocationGate`는 max(40m, 초당 6m)를 넘는 이동을 보류하므로, network 위치가 기준이 되면 정상 gps 위치가 보류될 수 있다. 이 경우 안내 판정이 늦어지거나 멈춘다.
