@@ -53,6 +53,11 @@ fun <T> searchRoutes(entries: List<RouteSearchEntry<T>>, destinationId: String?,
     return measured.sortedWith(order).map { (entry,distance) -> RouteSearchHit(entry.item,distance) }
 }
 
+/** The destinations that occur in [entries], each once, as ID to display name, in name order and then ID order. */
+fun <T> destinationChoices(entries: List<RouteSearchEntry<T>>, name: (String) -> String): List<Pair<String,String>> =
+    entries.map { it.destinationId }.distinct().map { it to name(it) }
+        .sortedWith(compareBy<Pair<String,String>,String>(codePointOrder) { it.second }.thenBy(codePointOrder) { it.first })
+
 fun RouteListing.searchEntry(): RouteSearchEntry<RouteListing> = RouteSearchEntry(this,id,title,startLabel,destinationId,start)
 
 /** Stored routes use the same rules when the server cannot be reached. Unreadable entries have nothing to match. */

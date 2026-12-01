@@ -185,6 +185,16 @@ private fun CampusMap(campus: Campus, route: Route?, current: Point?, accuracy: 
             drawCircle(Color(0xFF303030), 11.dp.toPx(), destination)
             drawCircle(Color.White, 4.dp.toPx(), destination)
         }
+        // A shared route shows where it begins and where it ends: a green ring at its start, a green dot at its end.
+        // The end of a coordinate route is where arrival is announced, and may lie a little off the destination.
+        if (route != null && route.origin == RouteOrigin.SHARED && route.nodes.size >= 2) {
+            val green = Color(0xFF16834A)
+            val start = point(route.nodes.first().position); val end = point(route.nodes.last().position)
+            drawCircle(Color.White, 7.dp.toPx(), start)
+            drawCircle(green, 7.dp.toPx(), start, style = Stroke(3.dp.toPx()))
+            drawCircle(green, 6.dp.toPx(), end)
+            drawCircle(Color.White, 7.dp.toPx(), end, style = Stroke(2.dp.toPx()))
+        }
         current?.let { position ->
             val marker = point(position)
             val color = if (reliable) Color(0xFF2166F3) else Color(0xFF777777)

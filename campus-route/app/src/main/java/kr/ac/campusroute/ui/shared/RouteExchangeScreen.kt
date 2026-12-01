@@ -25,6 +25,7 @@ import kr.ac.campusroute.ui.*
 import kotlin.math.roundToInt
 
 private object RouteServerSession { var token="" }
+private const val OFFLINE_HINT=" 이미 저장한 경로는 ‘저장한 공유 경로’에서 서버 없이 찾아 쓸 수 있습니다."
 
 @Composable
 fun RouteExchangeScreen(model: CampusViewModel,state: CampusState,onBack:()->Unit,onSaved:(String)->Unit, initiallyRecords: Boolean = false, recordsOnly: Boolean = false) {
@@ -41,6 +42,7 @@ fun RouteExchangeScreen(model: CampusViewModel,state: CampusState,onBack:()->Uni
     var rows by remember { mutableStateOf(records.all()) }
     var catalog by remember { mutableStateOf<RouteCatalog?>(null) }
     var query by remember { mutableStateOf("") }
+    var destinationFilter by remember { mutableStateOf<String?>(null) }
     var tab by remember { mutableIntStateOf(if(initiallyRecords) 1 else 0) }
     var submitting by remember { mutableStateOf<JsonObject?>(null) }
     var deleting by remember { mutableStateOf<String?>(null) }
@@ -84,37 +86,53 @@ fun RouteExchangeScreen(model: CampusViewModel,state: CampusState,onBack:()->Uni
             TextButton(onClick={tab=0},enabled=!busy) { Text("서버 경로") }
             TextButton(onClick={tab=1;rows=records.all()},enabled=!busy) { Text("내 이동 기록") }
             TextButton(enabled=!busy,onClick={if(ready()) operation {
-                val c=client();val value=withContext(Dispatchers.IO) { c.catalog() }
-                withContext(Dispatchers.IO) { shared.markWithdrawn(value.withdrawn) }
-                catalog=value;message="공개 경로 ${value.routes.size}개 · 철회 상태 갱신됨"
+                try {
+                    val c=client();val value=withContext(Dispatchers.IO) { c.catalog() }
+                    withContext(Dispatchers.IO) { shared.markWithdrawn(value.withdrawn) }
+                    catalog=value;message="공개 경로 ${value.routes.size}개 · 철회 상태 갱신됨"
+                } catch(e: CancellationException) { throw e }
+                catch(e: Exception) {
+                    // A list from an earlier fetch is not kept once the server cannot be read: its rows are not on the phone.
+                    catalog=null
+                    throw IllegalStateException((if(e is java.io.IOException) "팀 서버에 연결할 수 없습니다." else e.message ?: "목록을 받지 못했습니다.")+OFFLINE_HINT)
+                }
             }}) { Text("목록 새로고침") }
         }
         if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         message?.let { Text(it,style=MaterialTheme.typography.bodySmall) }
         if(tab==0) {
-            OutlinedTextField(query,{query=it},label={Text("이름·출발 위치·목적지 검색")},singleLine=true,modifier=Modifier.fillMaxWidth())
-            val here=state.location.fix?.takeIf { state.location.canFollow }?.let { projectWgs84(it.latitude,it.longitude,model.campus.originLatitude,model.campus.originLongitude) }
-            fun distance(r: RouteListing)=here?.distance(projectWgs84(r.start.latitude,r.start.longitude,model.campus.originLatitude,model.campus.originLongitude))
-            val list=catalog?.routes.orEmpty().filter { r -> (r.title+" "+r.startLabel+" "+model.campus.destinations.firstOrNull { it.id==r.destinationId }?.name).contains(query,ignoreCase=true) }
-                .sortedBy { distance(it) ?: Double.MAX_VALUE }
-            if(catalog==null) Text("서버 목록을 받아 원하는 경로를 기기에 저장하세요. 저장 후에는 오프라인으로 안내할 수 있습니다.",Modifier.padding(12.dp))
-            else if(list.isEmpty()) Text("공개된 경로 또는 검색 결과가 없습니다.",Modifier.padding(12.dp))
+            // The search rules of the server list: destination by exact ID, a word in the name or the start label,
+            // nearest start first with a valid position and by name without one. Nothing of this is sent to the server.
+            val entries=catalog?.routes.orEmpty().map { it.searchEntry() }
+            RouteSearchControls(query,{query=it},destinationFilter,destinationFilter?.let(model.campus::destinationLabel),
+                destinationChoices(entries,model.campus::destinationLabel),{destinationFilter=it})
+            val here=remember(state.location) { model.validPosition() }
+            val list=searchRoutes(entries,destinationFilter,query,here)
+            if(catalog==null) Text("서버 목록을 받아 원하는 경로를 기기에 저장하세요. 저장 후에는 오프라인으로 안내할 수 있습니다. 서버에 연결되지 않으면 이미 저장한 경로만 쓸 수 있습니다.",Modifier.padding(12.dp))
+            else if(list.isEmpty()) Text("조건에 맞는 경로 없음",Modifier.padding(12.dp))
             LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                items(list,key={it.id}) { r ->
+                items(list,key={it.item.id}) { hit ->
+                    val r=hit.item
                     Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
                         Text(r.title,style=MaterialTheme.typography.titleMedium)
-                        Text("${r.startLabel} → ${model.campus.destinations.firstOrNull { it.id==r.destinationId }?.name ?: "알 수 없는 목적지"}")
-                        Text("${r.length.roundToInt()}m · ${if(r.kind=="polyline") "샛길 포함" else "지도 보행로"}"+(distance(r)?.let { " · 출발점까지 ${it.roundToInt()}m" } ?: ""))
+                        Text("${r.startLabel} → ${model.campus.destinationLabel(r.destinationId)}")
+                        Text("${r.length.roundToInt()}m · ${if(r.kind=="polyline") "샛길 포함" else "지도 보행로"}"+(hit.distanceMetres?.let { " · 출발점까지 ${it.roundToInt()}m" } ?: ""))
                         val compatible=r.kind!="graph" || r.mapVersion==model.campus.version
                         TextButton(enabled=!busy && compatible,onClick={if(ready()) operation {
                             val c=client()
-                            val route=withContext(Dispatchers.IO) {
-                                val decoded=ServerRouteCodec.detail(c.detail(r.id),model.campus)
-                                require(decoded.id==r.id) { "요청한 경로와 응답이 다릅니다." }
-                                shared.save(decoded);decoded
+                            val route=try {
+                                withContext(Dispatchers.IO) {
+                                    val decoded=ServerRouteCodec.detail(c.detail(r.id),model.campus)
+                                    require(decoded.id==r.id) { "요청한 경로와 응답이 다릅니다." }
+                                    shared.save(decoded);decoded
+                                }
+                            } catch(e: java.io.IOException) {
+                                // Without the server the rows of the list cannot be fetched, so they are not offered.
+                                catalog=null
+                                throw IllegalStateException("팀 서버에 연결할 수 없어 받지 못했습니다."+OFFLINE_HINT)
                             }
                             message="기기에 저장됨";onSaved(route.id)
-                        }}) { Text(if(compatible) "받아서 저장" else "지도 업데이트 필요") }
+                        }}) { Text(if(compatible) "받아서 저장" else "지도 묶음 업데이트 필요") }
                     } }
                 }
             }

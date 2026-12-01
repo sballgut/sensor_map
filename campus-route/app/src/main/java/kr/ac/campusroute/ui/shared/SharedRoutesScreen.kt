@@ -17,6 +17,7 @@ import kr.ac.campusroute.sharing.*
 import kr.ac.campusroute.ui.*
 import kr.ac.campusroute.ui.map.*
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 @Composable
 fun SharedRoutesScreen(model: CampusViewModel, state: CampusState, location: DeviceLocationBinding) {
@@ -44,6 +45,8 @@ private fun ReceivedRoutesScreen(model: CampusViewModel, state: CampusState, loc
     var pendingDelete by remember { mutableStateOf<StoredRoute?>(null) }
     var exchange by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var destinationFilter by rememberSaveable { mutableStateOf<String?>(null) }
     val scope=rememberCoroutineScope()
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if(uri!=null) scope.launch {
@@ -84,16 +87,29 @@ private fun ReceivedRoutesScreen(model: CampusViewModel, state: CampusState, loc
                 Spacer(Modifier.height(12.dp))
                 Text("서버에서 받은 경로도 기기에 보관됩니다. 이동 기록은 안내 화면에서 동의한 경우에만 별도로 저장합니다.",style=MaterialTheme.typography.bodySmall)
             }
+            // Stored routes are searched by the rules of the server list, so the same search works with no server.
+            val entries=routes.mapNotNull { it.searchEntry() }
+            if(routes.isNotEmpty()) RouteSearchControls(query,{query=it},destinationFilter,destinationFilter?.let(model.campus::destinationLabel),
+                destinationChoices(entries,model.campus::destinationLabel),{destinationFilter=it},Modifier.padding(horizontal=16.dp))
+            val here=remember(state.location) { model.validPosition() }
+            // An entry that cannot be read has nothing to search by; it is listed last while no filter is set, so it can be removed.
+            val rows=searchRoutes(entries,destinationFilter,query,here)+
+                if(query.isBlank() && destinationFilter==null) routes.filter { it.shared==null }.map { RouteSearchHit(it,null) } else emptyList()
+            if(routes.isNotEmpty() && rows.isEmpty()) Text("조건에 맞는 경로 없음",Modifier.padding(horizontal=16.dp,vertical=8.dp))
             LazyColumn(Modifier.weight(1f),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                items(routes,key={it.key}) { item ->
+                items(rows,key={it.item.key}) { hit ->
+                    val item=hit.item
                     val usable=item.status==StoredRouteStatus.USABLE
                     val route=item.route
                     Card(onClick={ if(usable) { selectedId=item.key; model.clearMessage() } },modifier=Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp)) {
                             Text(item.title + statusLabel(item.status),style=MaterialTheme.typography.titleMedium)
-                            if(usable && route!=null) Text("공유받은 경로 · ${ceil(route.geometricDistance).toInt()}m",color=Color(0xFF16834A))
+                            if(usable && route!=null) Text("공유받은 경로 · ${ceil(route.geometricDistance).toInt()}m"+
+                                (if(item.shared?.polyline?.isNotEmpty()==true) " · 샛길 포함" else "")+
+                                (hit.distanceMetres?.let { " · 출발점까지 ${it.roundToInt()}m" } ?: ""),color=Color(0xFF16834A))
                             else Text(item.reason ?: "사용할 수 없는 경로입니다.",color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
-                            Text(model.campus.destinations.firstOrNull { it.id==item.shared?.destinationId }?.name ?: "알 수 없는 목적지",style=MaterialTheme.typography.bodySmall)
+                            if(item.status==StoredRouteStatus.MAP_CHANGED) Text("삭제한 뒤 ‘서버에서 경로 받기’로 다시 받아 주세요.",style=MaterialTheme.typography.bodySmall)
+                            Text(listOfNotNull(item.shared?.startLabel?.takeIf { it.isNotBlank() },model.campus.destinationLabel(item.shared?.destinationId)).joinToString(" → "),style=MaterialTheme.typography.bodySmall)
                             // A route that cannot be opened is kept until the user removes it here.
                             if(!usable) TextButton(onClick={pendingDelete=item},enabled=!busy) { Text("삭제") }
                         }
@@ -107,15 +123,21 @@ private fun ReceivedRoutesScreen(model: CampusViewModel, state: CampusState, loc
                 TextButton(onClick={selectedId=null; model.clearMessage()}) { Text("목록으로") }
                 TextButton(onClick={pendingDelete=selected},enabled=!busy) { Text("삭제") }
             }
+            // A route with a stretch that is not on the map is a line to look at and follow, not a walkway route.
+            val detour=shared.polyline.isNotEmpty()
             Text(selected.title,Modifier.padding(horizontal=16.dp),style=MaterialTheme.typography.titleLarge)
-            Text("공유받은 경로 · ${ceil(route.geometricDistance).toInt()}m",Modifier.padding(horizontal=16.dp),color=Color(0xFF16834A))
+            Text((if(detour) "샛길 포함 경로 · 경로 보기" else "공유받은 경로 · 미리보기")+" · ${ceil(route.geometricDistance).toInt()}m",Modifier.padding(horizontal=16.dp),color=Color(0xFF16834A))
+            Text(listOfNotNull(shared.startLabel.takeIf { it.isNotBlank() }?.let { "출발: $it" },"도착: "+model.campus.destinationLabel(shared.destinationId)).joinToString(" → "),
+                Modifier.padding(horizontal=16.dp),style=MaterialTheme.typography.bodySmall)
+            if(shared.note.isNotBlank()) Text("통행 조건: ${shared.note}",Modifier.padding(horizontal=16.dp),style=MaterialTheme.typography.bodySmall)
             key(selected.key) {
                 CampusMapPanel(model.campus,route,shared.destinationId,location.state,Modifier.weight(1f).fillMaxWidth(),{},location.requestPermission,location.openSettings,location.denied,location.headingDegrees,initiallyFollowing=false)
             }
             Column(Modifier.padding(16.dp)) {
-                Text("경로 선 30m 이내에서는 해당 구간부터 안내합니다. 멀리 있으면 시작점까지 먼저 안내합니다.",style=MaterialTheme.typography.bodySmall)
+                Text("지도의 초록 고리가 시작점, 초록 점이 끝점입니다. 경로 선 30m 이내에서는 그 지점부터 남은 구간만 안내하고, 멀리 있으면 시작점까지 먼저 안내합니다.",style=MaterialTheme.typography.bodySmall)
+                if(detour) Text("관리자가 확인한 선을 따라갑니다. 선에서 벗어나면 이탈만 알리고 경로를 다시 계산하지 않습니다.",style=MaterialTheme.typography.bodySmall)
                 state.message?.let { Text(it,color=MaterialTheme.colorScheme.error) }
-                Button(onClick={model.startShared(shared)},enabled=selected.status==StoredRouteStatus.USABLE,modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF16834A))) { Text("이 공유 경로로 안내 시작") }
+                Button(onClick={model.startShared(shared)},enabled=selected.status==StoredRouteStatus.USABLE,modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF16834A))) { Text(if(detour) "따라가기" else "이 공유 경로로 안내 시작") }
             }
         }
     }

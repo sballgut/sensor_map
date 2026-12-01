@@ -186,6 +186,15 @@ class CampusViewModel(
             updateLocation(state.value.location)
         }
     }
+    /**
+     * The current position when it is valid for guidance (a fresh, accurate fix), else null. Route lists order by
+     * distance only with this; without it they show no distance.
+     */
+    fun validPosition(): GeoPoint? {
+        val location=state.value.location
+        val fix=location.fix ?: return null
+        return if(location.canFollow && isValidFix(fix.source,nowElapsedMs()-fix.elapsedRealtimeMs,fix.accuracyMetres)) GeoPoint(fix.latitude,fix.longitude) else null
+    }
     fun clearMessage() { mutable.update { it.copy(message=null,sharedStraightLine=null) } }
     /**
      * Starts guidance on a shared route that is on the phone. This is the one place that refuses a route the

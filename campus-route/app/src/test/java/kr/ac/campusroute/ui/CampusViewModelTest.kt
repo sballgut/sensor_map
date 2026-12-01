@@ -307,6 +307,18 @@ class CampusViewModelTest {
         assertTrue(model.state.value.navigating); assertSame(first,model.state.value.route)
     }
 
+    // Route lists order by distance only from a position that is valid for guidance; otherwise they show none.
+    @Test fun validPositionIsOnlyGivenForAFreshAccurateFix() {
+        val model=model()
+        assertNull(model.validPosition())
+        model.at(50.0,0.0)
+        val here=model.validPosition()!!
+        assertNear(Point(50.0,0.0),projectWgs84(here.latitude,here.longitude,campus.originLatitude,campus.originLongitude))
+        now+=6_000
+        assertNull(model.validPosition())
+        assertNull(model().also { it.at(50.0,0.0,accuracy=45.0) }.validPosition())
+    }
+
     // How shared guidance begins (start decision): on the line, approach first, or straight line only.
     @Test fun startingAtTheSharedStartIsNotMidEntry() {
         for(position in listOf(Point(0.0,0.0),Point(-12.0,0.0))) {

@@ -76,6 +76,14 @@ class RouteSearchTest {
         assertNull(hits[1].distanceMetres)
     }
 
+    @Test fun destinationChoicesListEachDestinationOnceInNameOrder() {
+        val names=mapOf("d1" to "학군단","d2" to "도서관")
+        assertEquals(listOf("d2" to "도서관","d1" to "학군단"),destinationChoices(rows) { names.getValue(it) })
+        assertEquals(emptyList<Pair<String,String>>(),destinationChoices(emptyList<RouteSearchEntry<String>>()) { it })
+        // Destinations this map does not know share one name and stay apart by ID.
+        assertEquals(listOf("x1" to "?","x2" to "?"),destinationChoices(listOf(row("r-1","가",destination="x2"),row("r-2","나",destination="x1"))) { "?" })
+    }
+
     @Test fun haversineUsesTheAgreedEarthRadius() {
         // One degree of latitude on a 6,371,000 m sphere.
         assertEquals(111194.93,haversineMetres(GeoPoint(36.0,127.0),GeoPoint(37.0,127.0)),.01)

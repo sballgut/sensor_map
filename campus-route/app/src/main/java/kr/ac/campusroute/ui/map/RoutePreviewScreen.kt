@@ -95,7 +95,7 @@ fun RoutePreviewScreen(model: CampusViewModel, state: CampusState, location: Dev
                     if(shared==null) model.start() else model.startShared(shared)
                 },enabled=!state.planning,
                     modifier=Modifier.fillMaxWidth().heightIn(min=52.dp),shape=RoundedCornerShape(14.dp),
-                    colors=ButtonDefaults.buttonColors(containerColor=accent)) { Text(if(selected==null) "안내 시작" else "공유 경로 안내 시작") }
+                    colors=ButtonDefaults.buttonColors(containerColor=accent)) { Text(if(selected==null) "안내 시작" else if(selected.shared?.polyline?.isNotEmpty()==true) "샛길 따라가기" else "공유 경로 안내 시작") }
                 if(!state.planning && state.route==null) TextButton(onClick=model::requestStart,modifier=Modifier.fillMaxWidth()) { Text("현재 위치로 다시 찾기") }
             }
         }

@@ -50,6 +50,14 @@ class SharedRouteArchiveTest {
         assertEquals(overB,archive(Memory(memory.routes)).entries(campus).single().shared)
     }
 
+    // With no server only what was saved can be found: a route the server merely listed is not on the phone.
+    @Test fun routeThatWasOnlyListedIsNotFoundAmongStoredRoutesAfterRestart() {
+        val memory=Memory(); archive(memory).save(overB,campus)   // overC was in the server list but was never saved
+        val entries=archive(Memory(memory.routes)).entries(campus).mapNotNull { it.searchEntry() }
+        assertEquals(listOf("r-b"),searchRoutes(entries,"dest","",null).map { it.item.key })
+        assertEquals(emptyList<String>(),searchRoutes(entries,null,"남쪽",null).map { it.item.key })
+        assertEquals(listOf("A","B","D"),searchRoutes(entries,null,"a 앞",null).single().item.route!!.nodes.map { it.id })
+    }
     @Test fun afterMapChangeBrokenGraphRouteStaysStoredAndIsMarked() {
         val memory=Memory(); val archive=archive(memory)
         archive.save(overB,campus); archive.save(overC,campus); archive.save(shortcut,campus)
