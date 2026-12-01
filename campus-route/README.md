@@ -15,7 +15,7 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`.
 1. 지도에서 `내 위치 표시 허용` → 앱 사용 중 정확한 위치 허용.
 2. 개신캠퍼스 안에서 위치가 수신되면 건물 검색·선택.
 3. `현재 위치에서 길찾기` → 실외/실내 출발 선택. 실내에서는 현재 건물 선택 후 출구 밖으로 나와 새 위치를 확인하고 안내를 시작합니다. 2D 지도 전환도 가능합니다.
-4. 실제 이동에 따라 남은 거리·회전 안내를 갱신합니다. 이탈하면 현재 위치에서 다시 찾기를 누릅니다.
+4. 실제 이동에 따라 남은 거리·회전 안내를 갱신합니다. 기본 길찾기는 연속 3회 이탈하면 현재 위치에서 새 경로를 자동으로 찾고, 공유 경로는 이탈만 표시합니다.
 5. 목적지 인근 보행로 도착을 확인한 뒤 안내를 종료합니다.
 
 ## 포함한 기능
@@ -45,8 +45,10 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`.
 | `ui/CampusViewModel.kt`, `routing/LiveRouting.kt` | 독립 앱의 실제 위치 경로 연결 |
 | `location/`, `DeviceLocationBinding` | A/B 완성 전 GPS·방향 센서 어댑터 |
 
-A/B BLE 융합, 기록·공유, QR, 서버 전송은 미연결입니다. OSM 목적지는 검증된 출입구가 아닌 인근 보행로이며 실외 보행 현장 검증이 필요합니다. GPS 경로 진행 임계값은 B/C와 합의 전 임시 정책입니다.
+A/B BLE 융합, 기록·공유, QR, 서버 전송은 미연결입니다. OSM 목적지는 검증된 출입구가 아닌 인근 보행로이며 실외 보행 현장 검증이 필요합니다. 안내 기준값은 `routing/GuidanceCriteria.kt`에 있습니다.
 
+- [C-1 인계: 출발 계산·안내 판정기·지도 묶음](docs/C1_HANDOFF.md)
+- [서버에 발행할 기본 지도 묶음](data/bundle/README.md)
 - [건물 안/밖 출발 및 제한](docs/INDOOR_DEPARTURE.md)
 - [공유 경로 사용법·파일 형식](docs/SHARED_ROUTES.md)
 - [D-1/D-2 통합 계약·출처·정책](docs/D1_D2_INTEGRATION.md)
