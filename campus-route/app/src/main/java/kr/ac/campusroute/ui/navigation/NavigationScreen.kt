@@ -29,7 +29,7 @@ fun NavigationScreen(model: CampusViewModel, state: CampusState, headingDegrees:
     val route = state.route ?: return
     val routePose = routePose(route, state.travelled)
     val fix=state.location.fix
-    val usable=state.location.canFollow && (fix?.accuracyMetres ?: Double.MAX_VALUE)<=30
+    val usable=state.location.canFollow && (fix?.accuracyMetres ?: Double.MAX_VALUE)<=kr.ac.campusroute.routing.GuidanceCriteria.VALID_FIX_MAX_ACCURACY_METRES
     val point=fix?.let { projectWgs84(it.latitude,it.longitude,model.campus.originLatitude,model.campus.originLongitude) }
     val pose=routePose.copy(position=point ?: routePose.position,arrived=state.arrived,
         heading=(headingDegrees ?: fix?.bearingDegrees)?.let { Math.toRadians(it) } ?: routePose.heading)

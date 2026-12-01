@@ -1,5 +1,13 @@
 # 검증 기록
 
+## 2026-12-01 C-1 기본 길 안내와 지도 묶음
+
+- testDebugUnitTest / assembleDebug / lintDebug 성공. JVM 시험 159개 통과, 실패/오류 0.
+- Python 시험 8개 통과(기존 지도 가져오기 4개 + 묶음 내보내기 4개).
+- 실제 지도의 출발·도착 12쌍 최단 거리를 별도 Python Dijkstra 값과 대조했다.
+- 내보낸 묶음을 `feature/ae-base` 서버 코드로 임시 폴더에 발행하고 읽었다. 실제 서버 발행은 하지 않았다.
+- 기기: 사용자가 앱 실행과 지도 표시를 확인했다고 알려 왔다(4.5 시점). 야외 보행 중 진행·이탈·재계산·도착은 미수행이다.
+
 ## 2026-11-24 접이식 목적지 패널과 하단 탭
 
 - testDebugUnitTest / assembleDebug / lintDebug 성공.
@@ -185,3 +193,14 @@ Kotlin 파일의 기준 디렉터리는 `app/src/main/java/kr/ac/campusroute/`�
 - testDebugUnitTest / assembleDebug / lintDebug --offline 성공. 단위 테스트 99개 실패/오류 0.
 - 제공자별 시각 분리, 최근 network보다 GPS 우선, 5초 경계, GPS 부정확·비활성 대체, GPS 복구, 대략적 권한·미측정 정확도·미래 시각·출처 전환 점프를 검증했다.
 - GitHub 푸시는 하지 않음. work/c1-guidance 미병합. 이 수정의 현장 GPS/네트워크 전환과 실제 단말 화면 검증은 미수행.
+
+
+## 2026-12-01 C-1 + BLE 안내 통합
+
+- 브랜치 feature/c1-ble-guidance-integration. C-1 43a043f + BLE/GPS 우선 f1f49f7 통합.
+- Gradle testDebugUnitTest / assembleDebug / lintDebug 성공. 단위 테스트 183개, 실패 0, 오류 0.
+- Python unittest discover -s tools -p 'test_*.py' 8개 통과. OSM 가져오기를 임시 출력으로 실행해 캠퍼스 1,572개 지점/1,745개 간선/98개 목적지 확인. 기본 지도는 덮어쓰지 않음.
+- 처음 오프라인 빌드에서는 신규 Gson 간접 의존성 캐시가 없어 실패. 필요한 라이브러리를 내려받은 뒤 전체 검증 통과.
+- 네트워크 대체 위치의 진행·도착·기본 경로 재탐색·공유 경로 보존·오래된 위치 출발 거부 테스트 추가. BLE 10개와 위치 선택 회귀 테스트 유지.
+- 실제 기기·실외 GPS/BLE·UI 조작 검증은 이번 통합에서 미수행. 지도 묶음 서버 발행/설치 연동도 수행하지 않음.
+- 사용자 지시에 따라 GitHub push 없음.

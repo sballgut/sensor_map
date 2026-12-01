@@ -1,0 +1,789 @@
+{
+  "version": "gaesin-osm-2026-11-17-v1",
+  "destinations": [
+    {
+      "id": "way/452602259",
+      "name": "123학군단 (E5) 인근",
+      "nodeId": "6339086686",
+      "buildingId": "way/452602259",
+      "approachDistance": 4.3,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/468616629",
+      "name": "NH관 (E3-1) 인근",
+      "nodeId": "4658272844",
+      "buildingId": "way/468616629",
+      "approachDistance": 0.9,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/452601521",
+      "name": "개성재 관리동 인근",
+      "nodeId": "4658273116",
+      "buildingId": "way/452601521",
+      "approachDistance": 7.6,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/452267232",
+      "name": "개신문화관 (E2) 인근",
+      "nodeId": "4655491143",
+      "buildingId": "way/452267232",
+      "approachDistance": 2.8,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/452601520",
+      "name": "개척관 인근",
+      "nodeId": "4437127633",
+      "buildingId": "way/452601520",
+      "approachDistance": 14.9,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/452267234",
+      "name": "건설공학관 (E8-3) 인근",
+      "nodeId": "4403766747",
+      "buildingId": "way/452267234",
+      "approachDistance": 3.8,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/446440341",
+      "name": "경영대학 본관 (N13) 인근",
+      "nodeId": "4402717728",
+      "buildingId": "way/446440341",
+      "approachDistance": 1.6,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/452601519",
+      "name": "계영원 인근",
+      "nodeId": "4437127637",
+      "buildingId": "way/452601519",
+      "approachDistance": 7.1,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/452270375",
+      "name": "공대공학관 (E8-7) 인근",
+      "nodeId": "4658272607",
+      "buildingId": "way/452270375",
+      "approachDistance": 2.9,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/452365446",
+      "name": "공동실험실습관 (N11) 인근",
+      "nodeId": "4402727517",
+      "buildingId": "way/452365446",
+      "approachDistance": 4.5,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/452267233",
+      "name": "공학관 (E8-1) 인근",
+      "nodeId": "4658273119",
+      "buildingId": "way/452267233",
+      "approachDistance": 1.4,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/471400839",
+      "name": "공학지원센터 (E8-8) 인근",
+      "nodeId": "4403766737",
+      "buildingId": "way/471400839",
+      "approachDistance": 2.2,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/452267231",
+      "name": "과학기술도서관 (S1-7) 인근",
+      "nodeId": "4631157952",
+      "buildingId": "way/452267231",
+      "approachDistance": 0.0,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/452267229",
+      "name": "구학생회관 (S14) 인근",
+      "nodeId": "4402724093",
+      "buildingId": "way/452267229",
+      "approachDistance": 9.7,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/471400997",
+      "name": "국제교류본부 3호관 (N9) 인근",
+      "nodeId": "4402717707",
+      "buildingId": "way/471400997",
+      "approachDistance": 6.0,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/442595863",
+      "name": "국제교류원 (N10) 인근",
+      "nodeId": "4404203165",
+      "buildingId": "way/442595863",
+      "approachDistance": 2.9,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/452421702",
+      "name": "글로컬교육스포츠센터 인근",
+      "nodeId": "4403766757",
+      "buildingId": "way/452421702",
+      "approachDistance": 12.1,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/442065036",
+      "name": "나이팅게일관 (S4-2) 인근",
+      "nodeId": "4397573121",
+      "buildingId": "way/442065036",
+      "approachDistance": 9.3,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/471400831",
+      "name": "농기계 공작실(S21-22) 인근",
+      "nodeId": "4403762237",
+      "buildingId": "way/471400831",
+      "approachDistance": 3.7,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/1283849589",
+      "name": "농기계 실습실(S21-23) 인근",
+      "nodeId": "4403762238",
+      "buildingId": "way/1283849589",
+      "approachDistance": 7.4,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/471400960",
+      "name": "농대부속건물(S21-24) 인근",
+      "nodeId": "4404190923",
+      "buildingId": "way/471400960",
+      "approachDistance": 11.3,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/442760298",
+      "name": "농업과학 기술센터 (S21-3) 인근",
+      "nodeId": "4403762245",
+      "buildingId": "way/442760298",
+      "approachDistance": 5.1,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/442760290",
+      "name": "농업생명과학대학 강의동 (S21-4) 인근",
+      "nodeId": "4655489712",
+      "buildingId": "way/442760290",
+      "approachDistance": 3.1,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/442760291",
+      "name": "농업생명과학대학 실험동 (S21-5) 인근",
+      "nodeId": "4655489714",
+      "buildingId": "way/442760291",
+      "approachDistance": 1.9,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/471401079",
+      "name": "농장관리실(S5-1) 인근",
+      "nodeId": "4655490535",
+      "buildingId": "way/471401079",
+      "approachDistance": 4.0,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/442595862",
+      "name": "대학본부 (N10) 인근",
+      "nodeId": "4402727511",
+      "buildingId": "way/442595862",
+      "approachDistance": 8.6,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/452848247",
+      "name": "동아리방 인근",
+      "nodeId": "4655490528",
+      "buildingId": "way/452848247",
+      "approachDistance": 3.9,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/452601527",
+      "name": "등용관 (S17-6) 인근",
+      "nodeId": "4658273012",
+      "buildingId": "way/452601527",
+      "approachDistance": 1.3,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/442760314",
+      "name": "명덕관 (S17-2) 인근",
+      "nodeId": "4658273029",
+      "buildingId": "way/442760314",
+      "approachDistance": 6.0,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/446440348",
+      "name": "미술과 (N16-3) 인근",
+      "nodeId": "4402717751",
+      "buildingId": "way/446440348",
+      "approachDistance": 7.0,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/446440342",
+      "name": "미술관 (N16-2) 인근",
+      "nodeId": "4402717736",
+      "buildingId": "way/446440342",
+      "approachDistance": 5.6,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/692592588",
+      "name": "법학관 (N18) 인근",
+      "nodeId": "4490737104",
+      "buildingId": "way/692592588",
+      "approachDistance": 2.8,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/692587909",
+      "name": "법학전문대학원 (N2) 인근",
+      "nodeId": "4655492867",
+      "buildingId": "way/692587909",
+      "approachDistance": 0.8,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/471400996",
+      "name": "보육교사교육원 (N8) 인근",
+      "nodeId": "4402715673",
+      "buildingId": "way/471400996",
+      "approachDistance": 8.0,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/452602260",
+      "name": "보조체육관 (E4-3) 인근",
+      "nodeId": "4658272665",
+      "buildingId": "way/452602260",
+      "approachDistance": 19.7,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/442065053",
+      "name": "본부관리동 (S3) 인근",
+      "nodeId": "4397573127",
+      "buildingId": "way/442065053",
+      "approachDistance": 7.2,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/676959812",
+      "name": "사범대학 강의동 (E1-2) 인근",
+      "nodeId": "6339086719",
+      "buildingId": "way/676959812",
+      "approachDistance": 3.2,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/676959811",
+      "name": "사범대학 실험동 (E1-1) 인근",
+      "nodeId": "4400580315",
+      "buildingId": "way/676959811",
+      "approachDistance": 6.9,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/446440345",
+      "name": "사회과학대학 본관 (N15) 인근",
+      "nodeId": "4655491164",
+      "buildingId": "way/446440345",
+      "approachDistance": 1.5,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/452601525",
+      "name": "산학협력관 (N4) 인근",
+      "nodeId": "4402717701",
+      "buildingId": "way/452601525",
+      "approachDistance": 8.1,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/452601516",
+      "name": "생활과학관 (N20-1) 인근",
+      "nodeId": "4658272706",
+      "buildingId": "way/452601516",
+      "approachDistance": 9.7,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/446440346",
+      "name": "세종국가정책대학원 인근",
+      "nodeId": "4655491113",
+      "buildingId": "way/446440346",
+      "approachDistance": 7.3,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/442065836",
+      "name": "수의과대학 2호관 (E12-2) 인근",
+      "nodeId": "4397577802",
+      "buildingId": "way/442065836",
+      "approachDistance": 3.4,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/442065827",
+      "name": "수의과대학 및 동물의료센터 (E12-1) 인근",
+      "nodeId": "4397577799",
+      "buildingId": "way/442065827",
+      "approachDistance": 9.7,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/442760306",
+      "name": "승리관 인근",
+      "nodeId": "4403762260",
+      "buildingId": "way/442760306",
+      "approachDistance": 8.7,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/442760312",
+      "name": "신민관 (S17-3) 인근",
+      "nodeId": "4655491521",
+      "buildingId": "way/442760312",
+      "approachDistance": 7.3,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/452264484",
+      "name": "신학생회관 (E3) 인근",
+      "nodeId": "4658272847",
+      "buildingId": "way/452264484",
+      "approachDistance": 5.7,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/442065835",
+      "name": "실험동물 연구지원센터 (E12-3) 인근",
+      "nodeId": "4397577813",
+      "buildingId": "way/442065835",
+      "approachDistance": 2.2,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/692594348",
+      "name": "씨비엔유 스타 인근",
+      "nodeId": "4402717712",
+      "buildingId": "way/692594348",
+      "approachDistance": 6.9,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/442760311",
+      "name": "양성재 인근",
+      "nodeId": "4658273032",
+      "buildingId": "way/442760311",
+      "approachDistance": 40.6,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/452601526",
+      "name": "양현재 관리동 (S17-7) 인근",
+      "nodeId": "4658273005",
+      "buildingId": "way/452601526",
+      "approachDistance": 3.5,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/692670184",
+      "name": "예지관 인근",
+      "nodeId": "4679578600",
+      "buildingId": "way/692670184",
+      "approachDistance": 6.0,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/442760292",
+      "name": "온실 인근",
+      "nodeId": "4655489770",
+      "buildingId": "way/442760292",
+      "approachDistance": 0.8,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/442760293",
+      "name": "온실관리동 (S21-20) 인근",
+      "nodeId": "4404190926",
+      "buildingId": "way/442760293",
+      "approachDistance": 1.9,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/676959806",
+      "name": "운동장본부석 (E4-2) 인근",
+      "nodeId": "4658272671",
+      "buildingId": "way/676959806",
+      "approachDistance": 8.3,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/452267238",
+      "name": "은하수식당(교직원) (N21) 인근",
+      "nodeId": "4658272719",
+      "buildingId": "way/452267238",
+      "approachDistance": 0.0,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/452601511",
+      "name": "의과대학1호관 (E7-1) 인근",
+      "nodeId": "4679586472",
+      "buildingId": "way/452601511",
+      "approachDistance": 1.9,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/452601510",
+      "name": "의과대학2호관 (E7-3) 인근",
+      "nodeId": "8973274225",
+      "buildingId": "way/452601510",
+      "approachDistance": 0.6,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/692594349",
+      "name": "이마트24 충북대대학본부점 인근",
+      "nodeId": "4402724104",
+      "buildingId": "way/692594349",
+      "approachDistance": 19.2,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/446440347",
+      "name": "인문대학 본관 (N16-1) 인근",
+      "nodeId": "4655491170",
+      "buildingId": "way/446440347",
+      "approachDistance": 5.5,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/446440344",
+      "name": "인문사회관 (N14) 인근",
+      "nodeId": "4402717721",
+      "buildingId": "way/446440344",
+      "approachDistance": 4.6,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/1283849590",
+      "name": "인쇄목공실(S13) 인근",
+      "nodeId": "4402724093",
+      "buildingId": "way/1283849590",
+      "approachDistance": 5.2,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/692670185",
+      "name": "인의관 인근",
+      "nodeId": "4679578601",
+      "buildingId": "way/692670185",
+      "approachDistance": 1.5,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/452601524",
+      "name": "인재양성원 (N6) 인근",
+      "nodeId": "4402717701",
+      "buildingId": "way/452601524",
+      "approachDistance": 3.6,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/442760299",
+      "name": "임산가공공장 (S21-2) 인근",
+      "nodeId": "4403762244",
+      "buildingId": "way/442760299",
+      "approachDistance": 10.2,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/452601512",
+      "name": "임상연구동 (H3) 인근",
+      "nodeId": "4679586472",
+      "buildingId": "way/452601512",
+      "approachDistance": 34.0,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/452270376",
+      "name": "자연과학대학 본관 (S1-1) 인근",
+      "nodeId": "4631157967",
+      "buildingId": "way/452270376",
+      "approachDistance": 0.0,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/452270377",
+      "name": "자연대 2호관 (S1-2) 인근",
+      "nodeId": "4631410953",
+      "buildingId": "way/452270377",
+      "approachDistance": 0.0,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/452270378",
+      "name": "자연대 3호관 (S1-3) 인근",
+      "nodeId": "4655491017",
+      "buildingId": "way/452270378",
+      "approachDistance": 3.8,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/442065056",
+      "name": "자연대 4호관 (S1-4) 인근",
+      "nodeId": "4655491176",
+      "buildingId": "way/442065056",
+      "approachDistance": 0.7,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/442065035",
+      "name": "자연대 5호관 (S1-5) 인근",
+      "nodeId": "4397573148",
+      "buildingId": "way/442065035",
+      "approachDistance": 2.6,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/442065034",
+      "name": "자연대 6호관 (S1-6) 인근",
+      "nodeId": "4397573155",
+      "buildingId": "way/442065034",
+      "approachDistance": 5.0,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/485644757",
+      "name": "자연대온실2(S6-2) 인근",
+      "nodeId": "4492202732",
+      "buildingId": "way/485644757",
+      "approachDistance": 27.2,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/442065054",
+      "name": "전산정보원 (S2) 인근",
+      "nodeId": "4397573177",
+      "buildingId": "way/442065054",
+      "approachDistance": 8.9,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/442065037",
+      "name": "전자정보 3관 (S4-1) 인근",
+      "nodeId": "4397573130",
+      "buildingId": "way/442065037",
+      "approachDistance": 2.8,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/446440349",
+      "name": "정의관 인근",
+      "nodeId": "4437127633",
+      "buildingId": "way/446440349",
+      "approachDistance": 19.7,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/452601508",
+      "name": "제1 공장동 (E8-4) 인근",
+      "nodeId": "4658272589",
+      "buildingId": "way/452601508",
+      "approachDistance": 2.4,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/452601509",
+      "name": "제2 공장동 (E8-5) 인근",
+      "nodeId": "4655490990",
+      "buildingId": "way/452601509",
+      "approachDistance": 6.9,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/471400826",
+      "name": "제2본관 (N19) 인근",
+      "nodeId": "4402717759",
+      "buildingId": "way/471400826",
+      "approachDistance": 3.9,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/452267235",
+      "name": "제5 공학관 (E8-10) 인근",
+      "nodeId": "4403766725",
+      "buildingId": "way/452267235",
+      "approachDistance": 5.3,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/442066135",
+      "name": "중앙도서관 구관 (N12) 인근",
+      "nodeId": "6089623939",
+      "buildingId": "way/442066135",
+      "approachDistance": 8.8,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/648686778",
+      "name": "중앙도서관 신관 (N12) 인근",
+      "nodeId": "6089623941",
+      "buildingId": "way/648686778",
+      "approachDistance": 11.5,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/442760305",
+      "name": "중앙연구소(S19) 인근",
+      "nodeId": "4403762259",
+      "buildingId": "way/442760305",
+      "approachDistance": 5.3,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/442760316",
+      "name": "지선관 (S17-1) 인근",
+      "nodeId": "4404191444",
+      "buildingId": "way/442760316",
+      "approachDistance": 3.8,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/446440350",
+      "name": "진리관 인근",
+      "nodeId": "4658273117",
+      "buildingId": "way/446440350",
+      "approachDistance": 3.5,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/471400916",
+      "name": "차고 (S10) 인근",
+      "nodeId": "4658273002",
+      "buildingId": "way/471400916",
+      "approachDistance": 30.3,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/442760304",
+      "name": "첨단바이오 연구센터 (S20) 인근",
+      "nodeId": "6984067838",
+      "buildingId": "way/442760304",
+      "approachDistance": 7.9,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/452601528",
+      "name": "청운관 (S17-5) 인근",
+      "nodeId": "4658273013",
+      "buildingId": "way/452601528",
+      "approachDistance": 3.6,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/485638558",
+      "name": "충북대 천문대 인근",
+      "nodeId": "4397573178",
+      "buildingId": "way/485638558",
+      "approachDistance": 8.8,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/452267227",
+      "name": "충북대학교 박물관 (S9) 인근",
+      "nodeId": "4402718885",
+      "buildingId": "way/452267227",
+      "approachDistance": 0.6,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/471400829",
+      "name": "충북대학교 직장어린이집(N20-3) 인근",
+      "nodeId": "4658272706",
+      "buildingId": "way/471400829",
+      "approachDistance": 13.0,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/452267236",
+      "name": "토목공학관 (E8-6) 인근",
+      "nodeId": "4403766728",
+      "buildingId": "way/452267236",
+      "approachDistance": 3.7,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/665834150",
+      "name": "특고압 변전실 인근",
+      "nodeId": "6232825694",
+      "buildingId": "way/665834150",
+      "approachDistance": 7.3,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/452601523",
+      "name": "평생교육원 (N5) 인근",
+      "nodeId": "4493719034",
+      "buildingId": "way/452601523",
+      "approachDistance": 4.1,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/442066131",
+      "name": "학연산공동교육관 (E10) 인근",
+      "nodeId": "4664706408",
+      "buildingId": "way/442066131",
+      "approachDistance": 2.9,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/442066130",
+      "name": "학연산공동기술연구원 (E9) 인근",
+      "nodeId": "4658273078",
+      "buildingId": "way/442066130",
+      "approachDistance": 5.0,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/655035322",
+      "name": "합동강의실 (E8-2) 인근",
+      "nodeId": "4403766745",
+      "buildingId": "way/655035322",
+      "approachDistance": 5.4,
+      "entranceVerified": false
+    },
+    {
+      "id": "way/471400995",
+      "name": "형설관 (N7) 인근",
+      "nodeId": "4402715673",
+      "buildingId": "way/471400995",
+      "approachDistance": 2.6,
+      "entranceVerified": false
+    }
+  ]
+}
