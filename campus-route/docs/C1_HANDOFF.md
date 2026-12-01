@@ -123,6 +123,20 @@ python -m unittest discover -s tools -p 'test_*.py'
 - `startNodeId`는 묶음 형식에 없어 뺐다. 묶음을 읽으면 첫 번째 지점이 시작 지점이 된다. 지금은 3D 둘러보기에서 목적지를 고르지 않았을 때의 기준점으로만 쓰인다.
 - `feature/ae-base`의 서버 코드로 임시 폴더에 발행하고 `shared_routes.Campus`로 읽는 것까지 한 번 확인했다(지점 1,572개, 목적지 98개). 실제 서버에는 발행하지 않았다.
 
+## 검증 방법
+
+`campus-route/`에서 **둘 다** 실행한다. Gradle 명령만으로는 Python 시험이 돌지 않는다.
+
+```sh
+./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
+python -m unittest discover -s tools -p 'test_*.py'
+```
+
+- Python 시험은 표준 라이브러리의 `unittest`로 돌렸다. pytest나 다른 패키지를 설치할 필요가 없다.
+- Python 3.15.2에서 8개가 통과했다. 기존 `test_import_osm.py`는 인코딩을 지정하지 않고 지도 파일을 읽으므로, 기본 인코딩이 UTF-8이 아닌 환경(한글 Windows의 Python 3.14 이하 등)에서는 `python -X utf8 -m unittest ...`로 실행한다.
+- 저장소 최상위에서 실행하면 `test_import_osm.py`가 지도 파일을 찾지 못해 실패한다.
+- 묶음 검증은 두 시험이 나눠 한다. `ExportedBundleTest`(Gradle)는 커밋된 `data/bundle`을 검사하고, `test_export_bundle.py`(Python)는 그 파일이 지금 기본 지도와 맞는지 확인한다.
+
 ## 하지 못한 것과 이유
 
 - 야외에서 걸으며 하는 경로 진행·이탈·재계산·도착 확인: 기기와 현장이 필요하다. 단위 시험으로만 확인했다.
@@ -149,6 +163,7 @@ python -m unittest discover -s tools -p 'test_*.py'
 
 ## 담당별 전달 사항
 
+- **C-2 담당:** Gson의 `fromJson`으로 앱 클래스에 바로 담으려면, release에서 R8(minify)을 켤 때를 대비해 필드에 `@SerializedName`을 붙이거나 keep 규칙을 넣는다. 지금 코드는 JSON 트리만 쓰고 R8도 꺼져 있어 규칙이 없다.
 - **동기화 담당:** 지도 앱은 묶음 폴더에서 `map.json`, `graph.json`, `destinations.json`, `model.json`을 읽는다. 수집 앱의 `ReleaseInstaller`는 확장자 없이 `map`, `graph`, `destinations`, `model`로 저장하므로 그 폴더를 그대로 쓸 수 없다. 설치를 확정하기 전에 `checkBundle`만이 아니라 `loadBundle`까지 성공하는지 확인해야, 설치해 놓고 기본 지도로 돌아가는 일을 피할 수 있다. `MainActivity`에 `BundleCampusRepository`를 연결하는 일도 동기화 담당에게 남겼다.
 - **서버 담당:** 앱의 기본 지도와 같은 묶음을 먼저 발행하려면 `data/bundle`의 세 파일과 모델 담당의 `model.json`을 한 폴더에 두고 발행한다. `feature/ae-base`의 발행 검사는 파일 존재, 파일당 20MiB, JSON 문법까지만 본다. 지도 버전 일치, 구간 끝 지점, 목적지 지점, 전체 80MiB, 모델 구조 검사는 발행 때 하지 않는다. `shared_routes.py`는 `distance` 0도 허용하지만 지시서는 0보다 커야 한다.
 - **위치 담당:** `AndroidLocationFeed`는 gps와 network 중 최신 하나만 남기므로, 더 늦은 시각의 network 위치 뒤에 온 gps 위치가 버려질 수 있다. `LiveLocationGate`는 max(40m, 초당 6m)를 넘는 이동을 보류하므로, network 위치가 기준이 되면 정상 gps 위치가 보류될 수 있다. 이 경우 안내 판정이 늦어지거나 멈춘다.
