@@ -14,6 +14,20 @@ fun footprintContains(point: Point, polygon: List<Point>): Boolean {
     }
     return inside
 }
+/**
+ * True when the straight segment [a]-[b] passes through the outline: it crosses a wall, its midpoint is inside,
+ * or [b] is inside. Running along or touching a wall does not count.
+ */
+fun segmentEntersFootprint(a: Point, b: Point, polygon: List<Point>): Boolean {
+    if(polygon.size<3) return false
+    if(footprintContains(b,polygon) || footprintContains(a.interpolate(b,.5),polygon)) return true
+    fun side(p: Point, q: Point, r: Point)=(q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x)
+    return polygon.indices.any { i ->
+        val c=polygon[i]; val d=polygon[(i+1)%polygon.size]
+        val s1=side(c,d,a); val s2=side(c,d,b); val s3=side(a,b,c); val s4=side(a,b,d)
+        s1*s2<0 && s3*s4<0
+    }
+}
 fun boundaryDistance(point: Point, polygon: List<Point>): Double = polygon.indices.minOfOrNull { i ->
     projectSegment(point,polygon[i],polygon[(i+1)%polygon.size]).first.distance(point)
 } ?: Double.POSITIVE_INFINITY
