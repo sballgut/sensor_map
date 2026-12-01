@@ -25,10 +25,11 @@ fun SharedRoute.resolve(campus: Campus, requireMapVersion: Boolean = true): Rout
         require(length>0) { "이동 거리가 없는 경로입니다." }
         return Route(nodes,length,RouteOrigin.SHARED)
     }
-    require(!requireMapVersion || mapVersion==campus.version) { "지도 버전이 다릅니다. 현재 지도에 맞는 경로를 받아 주세요." }
+    require(!requireMapVersion || mapVersion==campus.version) { "지도 버전이 다릅니다. 지도 묶음을 업데이트한 뒤 다시 받으세요." }
     require(nodeIds.size in 2..5000) { "경로 지점은 2~5000개여야 합니다." }
     val destination=campus.destinations.firstOrNull { it.id==destinationId }
-    require(destination!=null && nodeIds.last()==destination.nodeId) { "경로 끝점과 목적지가 일치하지 않습니다." }
+    require(destination!=null) { "지도에 없는 목적지입니다." }
+    require(nodeIds.last()==destination.nodeId) { "경로의 마지막 지점이 목적지의 지점이 아닙니다." }
     val nodes=nodeIds.map { requireNotNull(campus.byId[it]) { "지도에 없는 경로 지점입니다." } }
     var distance=0.0
     nodeIds.zipWithNext().forEach { (a,b) ->
