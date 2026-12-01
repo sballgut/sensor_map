@@ -30,7 +30,7 @@ fun routeFromPosition(campus: Campus, position: Point, destination: String, plan
     } ?: return null
     val a=campus.byId.getValue(edge.from); val b=campus.byId.getValue(edge.to)
     val (point,t)=projectSegment(position,a.position,b.position)
-    if(point.distance(position)>30.0) return null
+    if(point.distance(position)>GuidanceCriteria.MAX_START_DISTANCE_METRES) return null
     if(t<.000001) return planner.find(campus,a.id,destination)
     if(t>.999999) return planner.find(campus,b.id,destination)
     val start=Node("__live_start__",point,"현재 위치 인근 보행로")
@@ -47,11 +47,13 @@ class ArrivalTracker {
     private var lastTimestamp: Long?=null
     private var count=0
     fun update(route: Route, point: Point, match: RouteMatch, accuracy: Double, timestamp: Long): Boolean {
-        if(timestamp==lastTimestamp) return count>=2
+        if(timestamp==lastTimestamp) return count>=GuidanceCriteria.ARRIVAL_CONSECUTIVE_FIXES
         lastTimestamp=timestamp
-        val close=accuracy<=20 && point.distance(route.nodes.last().position)<=15 && route.geometricDistance-match.along<=20
+        val close=accuracy<=GuidanceCriteria.ARRIVAL_MAX_ACCURACY_METRES &&
+            point.distance(route.nodes.last().position)<=GuidanceCriteria.ARRIVAL_END_RADIUS_METRES &&
+            route.geometricDistance-match.along<=GuidanceCriteria.ARRIVAL_MAX_REMAINING_METRES
         count=if(close) count+1 else 0
-        return count>=2
+        return count>=GuidanceCriteria.ARRIVAL_CONSECUTIVE_FIXES
     }
     fun reset() { count=0; lastTimestamp=null }
 }
