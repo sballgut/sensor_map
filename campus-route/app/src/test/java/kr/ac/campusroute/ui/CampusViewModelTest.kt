@@ -26,8 +26,9 @@ class CampusViewModelTest {
     @Before fun setMain() { Dispatchers.setMain(UnconfinedTestDispatcher()) }
     @After fun resetMain() { Dispatchers.resetMain() }
 
-    private fun model(campus: Campus=this.campus, planner: RoutePlanner=AStar(), dispatcher: CoroutineDispatcher=UnconfinedTestDispatcher())=
-        CampusViewModel(campus,planner,{ now },dispatcher)
+    private fun model(campus: Campus=this.campus, planner: RoutePlanner=AStar(), dispatcher: CoroutineDispatcher=UnconfinedTestDispatcher(),
+                      withdrawn: () -> Set<String> = { emptySet() })=
+        CampusViewModel(campus,planner,{ now },dispatcher,withdrawn)
     /** One fix every 30 s so the location gate accepts the distances used here. */
     private fun CampusViewModel.at(x: Double, y: Double, source: String="gps", accuracy: Double=5.0, ageMs: Long=0): CampusState {
         val radius=6371008.8
@@ -263,6 +264,47 @@ class CampusViewModelTest {
         assertFalse(model.state.value.sharedApproach)
         assertEquals(RouteOrigin.SHARED,model.state.value.route!!.origin)
         assertEquals(listOf("a","b"),model.state.value.route!!.nodes.map { it.id })
+    }
+    private val sharedAB=SharedRoute("s","shared","goal","v",listOf("a","b"))
+    @Test fun withdrawnSharedRouteDoesNotStartAndGivesTheReason() {
+        val model=model(withdrawn={ setOf("s") }); model.at(5.0,0.0)
+        val reason=model.startShared(sharedAB)
+        assertFalse(model.state.value.navigating); assertNull(model.state.value.route)
+        assertTrue(reason!!.contains("철회")); assertEquals(reason,model.state.value.message)
+        // The same line under an ID that was not withdrawn starts.
+        assertNull(model.startShared(sharedAB.copy(id="t")))
+        assertTrue(model.state.value.navigating)
+    }
+    @Test fun withdrawalIsReadAtEveryStartAndWinsOverLocationProblems() {
+        val withdrawn=mutableSetOf<String>()
+        val model=model(withdrawn={ withdrawn })
+        // No position yet: the refusal is about the position.
+        assertFalse(model.startShared(sharedAB)!!.contains("철회"))
+        withdrawn+="s"
+        assertTrue(model.startShared(sharedAB)!!.contains("철회"))
+        model.at(5.0,0.0)
+        assertTrue(model.startShared(sharedAB)!!.contains("철회"))
+        assertFalse(model.state.value.navigating)
+    }
+    @Test fun sharedRouteThatNoLongerFitsTheMapDoesNotStartAndGivesTheReason() {
+        val model=model(); model.at(5.0,0.0)
+        // Saved on an earlier map; node "gone" and the walkway b -> x do not exist on this one.
+        for(broken in listOf(sharedAB.copy(mapVersion="old",nodeIds=listOf("gone","b")),sharedAB.copy(mapVersion="old",destinationId="far",nodeIds=listOf("b","x")))) {
+            val reason=model.startShared(broken)
+            assertFalse(model.state.value.navigating); assertNull(model.state.value.route)
+            assertTrue(reason!!.startsWith("지도 변경으로 사용할 수 없습니다.")); assertEquals(reason,model.state.value.message)
+        }
+    }
+    @Test fun storedRouteFromAnEarlierMapVersionStartsWhenItStillFitsTheMap() {
+        val model=model(); model.at(5.0,0.0)
+        assertNull(model.startShared(sharedAB.copy(mapVersion="earlier-version")))
+        assertTrue(model.state.value.navigating)
+        assertEquals(listOf("a","b"),model.state.value.route!!.nodes.map { it.id })
+    }
+    @Test fun refusedSharedStartLeavesRunningGuidanceAlone() {
+        val model=navigating(model(withdrawn={ setOf("s") })); val first=model.state.value.route
+        assertNotNull(model.startShared(sharedAB))
+        assertTrue(model.state.value.navigating); assertSame(first,model.state.value.route)
     }
     @Test fun departureStillAcceptsNetworkFix() {
         val model=model(); model.select("goal"); model.at(50.0,0.0,source="network"); model.start()

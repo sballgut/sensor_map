@@ -30,7 +30,9 @@ class CampusViewModel(
     val campus: Campus,
     private val planner: RoutePlanner = AStar(),
     private val nowElapsedMs: () -> Long = { SystemClock.elapsedRealtime() },
-    private val planningDispatcher: CoroutineDispatcher = Dispatchers.Default
+    private val planningDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    /** IDs of shared routes the administrator has withdrawn, read each time shared guidance is about to start. */
+    private val withdrawnRouteIds: () -> Set<String> = { emptySet() }
 ) : ViewModel() {
     private var pendingShared: Route? = null
     private var approachNode: String? = null
@@ -177,23 +179,26 @@ class CampusViewModel(
         }
     }
     fun clearMessage() { mutable.update { it.copy(message=null) } }
-    fun startShared(shared: SharedRoute) {
+    /**
+     * Starts guidance on a shared route that is on the phone. This is the one place that refuses a route the
+     * administrator withdrew or that no longer fits the map, whichever screen asks. Returns the reason when
+     * guidance cannot start (also shown as the message), or null when the start was accepted.
+     */
+    fun startShared(shared: SharedRoute): String? {
+        fun refuse(reason: String): String { mutable.update { it.copy(message=reason) }; return reason }
+        val stored=judgeStoredRoute(shared,campus,withdrawnRouteIds())
+        val route=stored.route?.takeIf { stored.status==StoredRouteStatus.USABLE }
+            ?: return refuse(stored.reason ?: "이 공유 경로는 사용할 수 없습니다.")
         val snapshot=state.value
         val fix=snapshot.location.fix
-        if(!snapshot.location.canFollow || fix==null || !isValidFix(fix.source,nowElapsedMs()-fix.elapsedRealtimeMs,fix.accuracyMetres)) {
-            mutable.update { it.copy(message="정확한 현재 위치를 수신한 뒤 시작해 주세요.") }; return
-        }
-        val route=runCatching { shared.resolve(campus) }.getOrElse { problem ->
-            mutable.update { it.copy(message=problem.message) }; return
-        }
+        if(!snapshot.location.canFollow || fix==null || !isValidFix(fix.source,nowElapsedMs()-fix.elapsedRealtimeMs,fix.accuracyMetres))
+            return refuse("정확한 현재 위치를 수신한 뒤 시작해 주세요.")
         val position=projectWgs84(fix.latitude,fix.longitude,campus.originLatitude,campus.originLongitude)
-        if(!containsPoint(position,campus.boundary)) {
-            mutable.update { it.copy(message="개신캠퍼스 안에서 안내를 시작하세요.") }; return
-        }
+        if(!containsPoint(position,campus.boundary)) return refuse("개신캠퍼스 안에서 안내를 시작하세요.")
         if(matchRoute(route,position).offset>30) {
             val first=route.nodes.first().position
             val target=campus.nodes.filter { it.position.distance(first)<=30 }.minByOrNull { it.position.distance(first) }
-            if(target==null) { mutable.update { it.copy(message="연결된 보행로 없음 · 공유 시작점까지 직선 ${ceil(position.distance(first)).toInt()}m") };return }
+            if(target==null) return refuse("연결된 보행로 없음 · 공유 시작점까지 직선 ${ceil(position.distance(first)).toInt()}m")
             planning?.cancel();mutable.update { it.copy(planning=true) }
             planning=viewModelScope.launch {
                 val result=withContext(planningDispatcher) { planFromPosition(campus,position,target.id,planner) }
@@ -204,12 +209,13 @@ class CampusViewModel(
                 mutable.update { it.copy(departureDialog=false,destination=shared.destinationId,route=result.route,sharedApproach=true,navigating=true,mapPreview=false,travelled=0.0,offRoute=false,arrived=false,planning=false,message="공유 경로 시작점까지 안내합니다.") }
                 updateLocation(state.value.location)
             }
-            return
+            return null
         }
         pendingShared=null;approachNode=null
         planning?.cancel(); follow(route); lastFix=null
         mutable.update { it.copy(departureDialog=false,destination=shared.destinationId,route=route,sharedApproach=false,navigating=true,mapPreview=false,travelled=0.0,offRoute=false,arrived=false,planning=false,message=null,indoorBuildingId=null) }
         updateLocation(state.value.location)
+        return null
     }
     fun end() { pendingShared=null;approachNode=null; planning?.cancel(); tracker=null; replanProblem=null; approachNotice=null; mutable.update { it.copy(navigating=false,sharedApproach=false,mapPreview=false,planning=false) } }
     fun toggleMap() { mutable.update { it.copy(mapPreview=!it.mapPreview) } }
