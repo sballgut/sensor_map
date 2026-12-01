@@ -9,7 +9,6 @@ sealed interface DepartureResult {
     /** Straight line to the closest walkable point. Bearing in radians: 0 = north, positive = east. */
     data class OffWalkway(val nearest: Point, val distanceMetres: Double, val bearingRadians: Double) : DepartureResult
     data object NoConnectedPath : DepartureResult
-    data class InsideBuilding(val building: Building) : DepartureResult
 }
 
 data class NearestWalkway(val edge: Edge, val point: Point, val fraction: Double, val distanceMetres: Double)
@@ -23,12 +22,13 @@ fun nearestWalkway(campus: Campus, position: Point): NearestWalkway? =
 
 /**
  * Start on the nearest accessible edge, preserving its direction and cost. No invented connector.
+ * Building footprints do not block planning; indoor connectors are not fabricated.
  * [destination] is a node ID. Only the nearest edge is tried, even if it is disconnected.
  */
 fun planFromPosition(campus: Campus, position: Point, destination: String, planner: RoutePlanner=AStar()): DepartureResult {
-    campus.buildings.firstOrNull { footprintContains(position,it.footprint) }?.let { return DepartureResult.InsideBuilding(it) }
+    val insideBuilding=campus.buildings.any { footprintContains(position,it.footprint) }
     val nearest=nearestWalkway(campus,position) ?: return DepartureResult.NoConnectedPath
-    if(nearest.distanceMetres>GuidanceCriteria.MAX_START_DISTANCE_METRES)
+    if(!insideBuilding && nearest.distanceMetres>GuidanceCriteria.MAX_START_DISTANCE_METRES)
         return DepartureResult.OffWalkway(nearest.point,nearest.distanceMetres,bearing(position,nearest.point))
     val edge=nearest.edge; val t=nearest.fraction
     if(t<.000001) return planFromNode(campus,edge.from,destination,planner)

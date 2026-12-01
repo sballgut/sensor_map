@@ -41,12 +41,13 @@ fun CampusMapPanel(
     location: MapLocationState, modifier: Modifier = Modifier,
     onDestinationSelected: (String) -> Unit,
     onRequestLocation: () -> Unit, onOpenLocationSettings: () -> Unit,
-    permissionDenied: Boolean = false, headingDegrees: Double? = null, initiallyFollowing: Boolean = true
+    permissionDenied: Boolean = false, headingDegrees: Double? = null, initiallyFollowing: Boolean = true,
+    initially3d: Boolean = false, on3dChanged: (Boolean) -> Unit = {}
 ) {
-    var show3d by remember { mutableStateOf(false) }
+    var show3d by remember { mutableStateOf(initially3d) }
     val previewPoints=if(!initiallyFollowing) route?.nodes?.map { it.position }.orEmpty() else emptyList()
     val initialCenter=if(previewPoints.isEmpty()) campus.center else Point((previewPoints.minOf { it.x }+previewPoints.maxOf { it.x })/2,(previewPoints.minOf { it.y }+previewPoints.maxOf { it.y })/2)
-    val initialZoom=if(previewPoints.isEmpty()) 1f else min(campus.mapWidth/(previewPoints.maxOf { it.x }-previewPoints.minOf { it.x }+150),campus.mapHeight/(previewPoints.maxOf { it.y }-previewPoints.minOf { it.y }+150)).toFloat().coerceIn(.5f,8f)
+    val initialZoom=if(previewPoints.isEmpty()) { if(initiallyFollowing && location.canFollow) 6f else 1f } else min(campus.mapWidth/(previewPoints.maxOf { it.x }-previewPoints.minOf { it.x }+150),campus.mapHeight/(previewPoints.maxOf { it.y }-previewPoints.minOf { it.y }+150)).toFloat().coerceIn(.5f,8f)
     var zoom by remember { mutableFloatStateOf(initialZoom) }
     var pan by remember { mutableStateOf(Offset.Zero) }
     var center by remember(campus) { mutableStateOf(initialCenter) }
@@ -57,18 +58,40 @@ fun CampusMapPanel(
     LaunchedEffect(current,location.canFollow,following) {
         if (following && location.canFollow && current != null) { center=current; pan=Offset.Zero }
     }
-    val transform: (Offset,Float) -> Unit = { move,scale -> following=false; pan+=move; zoom=(zoom*scale).coerceIn(.5f,12f) }
+    var saved2d by remember { mutableStateOf<Triple<Point,Float,Offset>?>(null) }
+    var saved2dFollowing by remember { mutableStateOf(initiallyFollowing) }
+    // Only 3D enters the closest permitted view, anchored on a usable measured position.
+    LaunchedEffect(show3d) {
+        if(show3d) {
+            saved2d=Triple(center,zoom,pan);saved2dFollowing=following
+            if(location.canFollow && current!=null) {
+                center=current; pan=Offset.Zero; zoom=12f; following=true
+            }
+        } else saved2d?.let { previous ->
+            center=previous.first;zoom=previous.second;pan=previous.third;following=saved2dFollowing
+            saved2d=null
+        }
+    }
+    val transform: (Offset,Float) -> Unit = { move,scale ->
+        if(show3d && abs(scale-1f)>=.001f && location.canFollow && current!=null) {
+            center=current;pan=Offset.Zero;following=true
+        } else if(!following || abs(scale-1f)<.001f) {
+            if(move.getDistance()>1f) following=false
+            pan+=move
+        }
+        zoom=(zoom*scale).coerceIn(.5f,12f)
+    }
     BoxWithConstraints(modifier.clipToBounds()) {
         val statusLimit=maxHeight*.38f
         if (show3d) CampusOverview(campus,route,current,selectedDestinationId,center,zoom,pan,transform,fix?.accuracyMetres,location.canFollow,headingDegrees)
         else CampusMap(campus,route,current,fix?.accuracyMetres,location.canFollow,selectedDestinationId,center,zoom,pan,transform,onDestinationSelected,headingDegrees)
         Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().horizontalScroll(rememberScrollState()).padding(6.dp), horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-            MapControl(if(show3d) "2D" else "3D", "2D/3D 전환") { show3d=!show3d; pan=Offset.Zero }
+            MapControl(if(show3d) "2D" else "3D", "2D/3D 전환") { show3d=!show3d; on3dChanged(show3d); pan=Offset.Zero }
             MapControl("내 위치", "내 위치 또는 위치 설정") {
                 when {
                     location.condition==LocationCondition.PERMISSION_REQUIRED -> if(permissionDenied) onOpenLocationSettings() else onRequestLocation()
                     location.condition==LocationCondition.DISABLED -> onOpenLocationSettings()
-                    current!=null -> { center=current; pan=Offset.Zero; following=location.canFollow }
+                    current!=null -> { center=current; pan=Offset.Zero; zoom=if(show3d) 12f else 6f; following=location.canFollow }
                 }
             }
             MapControl("전체", "캠퍼스 전체 보기") { center=campus.center; pan=Offset.Zero; zoom=1f; following=false }
@@ -191,7 +214,23 @@ private fun CampusMap(campus: Campus, route: Route?, current: Point?, accuracy: 
 @Composable
 fun MapAttribution() {
     val uri = LocalUriHandler.current
-    Surface(color = Color.White.copy(alpha = 0.92f)) {
-        Text("© OpenStreetMap contributors · ODbL", Modifier.clickable { uri.openUri("https://www.openstreetmap.org/copyright") }.padding(4.dp), style = MaterialTheme.typography.labelSmall)
+    val context=androidx.compose.ui.platform.LocalContext.current
+    val preferences=remember { context.getSharedPreferences("appearance",android.content.Context.MODE_PRIVATE) }
+    var expanded by remember { mutableStateOf(preferences.getBoolean("attributionExpanded",true)) }
+    var open by remember { mutableStateOf(false) }
+    DisposableEffect(preferences) {
+        val listener=android.content.SharedPreferences.OnSharedPreferenceChangeListener { _,key ->
+            if(key=="attributionExpanded") expanded=preferences.getBoolean(key,true)
+        }
+        preferences.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
     }
+    Surface(color = Color.White.copy(alpha = 0.92f)) {
+        Text(if(expanded) "© OpenStreetMap contributors · ODbL" else "ⓘ 지도 출처",
+            Modifier.clickable { open=true }.padding(6.dp), style = MaterialTheme.typography.labelSmall)
+    }
+    if(open) AlertDialog(onDismissRequest={open=false},title={Text("지도 출처")},
+        text={Text("© OpenStreetMap contributors · ODbL")},
+        confirmButton={TextButton(onClick={uri.openUri("https://www.openstreetmap.org/copyright")}) { Text("출처·라이선스 보기") }},
+        dismissButton={TextButton(onClick={open=false}) { Text("닫기") }})
 }

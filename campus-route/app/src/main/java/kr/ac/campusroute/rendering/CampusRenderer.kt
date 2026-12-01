@@ -42,6 +42,7 @@ class CampusRenderer(private val campus: Campus, private val route: Route) : GLS
     private val cube = makeCube()
     private val markerDisc = makeMarkerDisc()
     private val buildingMesh = makeBuildingMesh()
+    private val cameraClearance = max(95f, (campus.buildings.maxOfOrNull { it.height } ?: 0.0).toFloat() + 45f)
     private val pathMesh = makePathMesh()
     private val shadowMesh = makeShadowMesh()
     private val accuracyRing = buffer((0 until 96).flatMap { i ->
@@ -89,14 +90,18 @@ class CampusRenderer(private val campus: Campus, private val route: Route) : GLS
         previouslyVisible = showUserMarker
         val dx = sin(cameraHeading).toFloat(); val dz = -cos(cameraHeading).toFloat()
         val x = cameraPosition.x.toFloat(); val z = -cameraPosition.y.toFloat()
-        Matrix.setLookAtM(view, 0, x - dx * 19, 19f, z - dz * 19, x + dx * 11, 0f, z + dz * 11, 0f, 1f, 0f)
+        // Elevated bird's-eye view: the eye always clears the tallest campus roof.
+        val setback=cameraClearance*.65f
+        Matrix.setLookAtM(view, 0, x - dx * setback, cameraClearance, z - dz * setback,
+            x, 0f, z, 0f, 1f, 0f)
         overview?.let { camera ->
-            val distance = max(campus.mapHeight, campus.mapWidth / aspect) * 1.15f / camera.zoom
+            val distance = max(cameraClearance / .90f, max(campus.mapHeight, campus.mapWidth / aspect) * 1.15f / camera.zoom)
             val cx = camera.center.x.toFloat(); val cz = -camera.center.y.toFloat()
             Matrix.setLookAtM(view, 0, cx, distance * .90f, cz + distance * .72f, cx, 0f, cz, 0f, 1f, 0f)
         }
         Matrix.perspectiveM(projection, 0, 53f, aspect, if (overview != null) 5f else .5f, if (overview != null) 6000f else 2200f)
         Matrix.multiplyMM(vp, 0, projection, 0, view, 0)
+        glEnable(GL_DEPTH_TEST)
         glClear(GL_COLOR_BUFFER_BIT or GL_DEPTH_BUFFER_BIT)
         glUseProgram(program)
         box(campus.center.x.toFloat(), -0.5f, -campus.center.y.toFloat(), campus.mapWidth + 200, 1f, campus.mapHeight + 200, 0f, floatArrayOf(.91f,.91f,.91f,1f))
@@ -107,6 +112,9 @@ class CampusRenderer(private val campus: Campus, private val route: Route) : GLS
         draw(pathMesh, pathMesh.capacity() / 4, floatArrayOf(.99f,.99f,.99f,1f))
         glDepthMask(true); glEnable(GL_DEPTH_TEST)
         draw(buildingMesh, buildingMesh.capacity() / 4, floatArrayOf(.98f,.98f,.98f,1f))
+        // Route and measured-location symbols are map overlays, visible even over roofs.
+        // This changes visibility only, never the route geometry or measured coordinates.
+        glDisable(GL_DEPTH_TEST)
         val blue = floatArrayOf(.10f,.38f,.98f,1f)
         val routeColor = if (route.origin == RouteOrigin.SHARED) floatArrayOf(22f/255,131f/255,74f/255,1f) else blue
         val done = if (route.origin == RouteOrigin.SHARED) floatArrayOf(.55f,.73f,.62f,1f) else floatArrayOf(.66f,.66f,.66f,1f)

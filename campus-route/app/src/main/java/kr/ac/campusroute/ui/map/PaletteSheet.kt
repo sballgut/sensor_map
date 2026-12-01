@@ -7,7 +7,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -25,11 +26,14 @@ enum class CampusPalette(val id: String, val label: String, val background: Colo
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PaletteSheet(selected: CampusPalette, onDismiss: () -> Unit, onSelect: (CampusPalette) -> Unit) {
+    val context=LocalContext.current
+    val preferences=remember { context.getSharedPreferences("appearance",android.content.Context.MODE_PRIVATE) }
+    var expanded by remember { mutableStateOf(preferences.getBoolean("attributionExpanded",true)) }
     ModalBottomSheet(onDismissRequest=onDismiss, sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),
         containerColor=Color.White) {
         Column(Modifier.fillMaxWidth().padding(horizontal=20.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
-                Text("화면 색상", Modifier.weight(1f), style=MaterialTheme.typography.titleLarge)
+                Text("화면 설정", Modifier.weight(1f), style=MaterialTheme.typography.titleLarge)
                 IconButton(onClick=onDismiss, modifier=Modifier.semantics { contentDescription="색상 선택 닫기" }) {
                     Text("×", style=MaterialTheme.typography.headlineSmall)
                 }
@@ -51,6 +55,11 @@ fun PaletteSheet(selected: CampusPalette, onDismiss: () -> Unit, onSelect: (Camp
                     }
                 }
             }
+            Row(Modifier.fillMaxWidth().padding(top=16.dp),verticalAlignment=Alignment.CenterVertically) {
+                Text("지도 출처 펼쳐 보기",Modifier.weight(1f))
+                Switch(checked=expanded,onCheckedChange={expanded=it;preferences.edit().putBoolean("attributionExpanded",it).apply()})
+            }
+            Text("접으면 지도에 출처 버튼으로 표시합니다.",style=MaterialTheme.typography.bodySmall)
             Text("선택하면 바로 적용돼요", Modifier.padding(top=16.dp,bottom=24.dp),
                 style=MaterialTheme.typography.bodySmall, color=MaterialTheme.colorScheme.onSurfaceVariant)
         }

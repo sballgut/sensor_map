@@ -10,7 +10,7 @@ class BuildingLocationTest {
     @Test fun detectsFootprintWithoutClaimingSensorIndoorState() { assertEquals(BuildingRelation.INSIDE_FOOTPRINT,locateBuilding(campus,Point(0.0,0.0),5.0).relation) }
     @Test fun uncertaintyOverlappingWallIsBoundary() { assertEquals(BuildingRelation.NEAR_BOUNDARY,locateBuilding(campus,Point(12.0,0.0),5.0).relation) }
     @Test fun clearOutsideIsOutside() { assertEquals(BuildingRelation.OUTSIDE,locateBuilding(campus,Point(20.0,0.0),5.0).relation) }
-    @Test fun insideCannotSnapToRoadThroughWall() { assertNull(routeFromPosition(campus,Point(0.0,0.0),"y")) }
+    @Test fun insideFootprintDoesNotPreventExistingRoadPlan() { assertNotNull(routeFromPosition(campus,Point(0.0,0.0),"y")) }
     @Test fun cannotConfirmOutsideWhileAccuracyOverlapsBuilding() { assertFalse(canLeaveBuilding(building,Point(12.0,0.0),5.0)) }
     @Test fun confirmsOutsideAfterClearingAccuracyMargin() { assertTrue(canLeaveBuilding(building,Point(20.0,0.0),5.0)) }
     @Test fun emptyFootprintDoesNotInventIndoorGeometry() { assertEquals(BuildingRelation.OUTSIDE,locateBuilding(campus.copy(buildings=listOf(building.copy(footprint=emptyList()))),Point(0.0,0.0),5.0).relation) }

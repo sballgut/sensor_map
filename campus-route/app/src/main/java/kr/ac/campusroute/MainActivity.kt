@@ -11,6 +11,8 @@ import kr.ac.campusroute.ui.shared.SharedRoutesScreen
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.*
 import androidx.lifecycle.compose.*
@@ -53,23 +55,40 @@ class MainActivity : ComponentActivity() {
                 val displayLocation=location.copy(state=state.location,headingDegrees=location.headingDegrees.takeIf { state.location.canFollow })
                 var tab by rememberSaveable { mutableIntStateOf(0) }
                 var searching by rememberSaveable { mutableStateOf(false) }
+                var creatingRoute by rememberSaveable { mutableStateOf(false) }
+                var createDialog by remember { mutableStateOf(false) }
+                var myRecords by rememberSaveable { mutableStateOf(false) }
+                LaunchedEffect(searching,state.departureDialog,state.navigating) {
+                    if(!searching && !state.departureDialog && !state.navigating) creatingRoute=false
+                }
+                BackHandler(myRecords) { myRecords=false }
+                if(createDialog) AlertDialog(onDismissRequest={createDialog=false},title={Text("공유 경로 만들기")},
+                    text={Text("목적지를 고르고 안내를 시작한 뒤 기록에 동의하면, 실제 걸어간 GPS 경로를 저장합니다. 기록을 마치면 내 이동 기록에서 확인하고 서버에 제출할 수 있어요. 공개는 관리자 승인 후 진행됩니다.")},
+                    confirmButton={TextButton(onClick={
+                        createDialog=false;creatingRoute=true
+                        if(state.destination!=null) model.requestStart() else searching=true
+                    }) { Text(if(state.destination!=null) "이 목적지로 만들기" else "목적지 선택") }},
+                    dismissButton={TextButton(onClick={createDialog=false;myRecords=true}) { Text("내 기록 확인·제출") }})
                 BackHandler(state.navigating) { if (state.mapPreview) model.toggleMap() else model.end() }
-                DepartureDialog(model,state) { tab=1; model.clearMessage() }
+                BackHandler(state.departureDialog) { model.dismissDeparture() }
                 if (choosingPalette) PaletteSheet(palette, onDismiss={ choosingPalette=false }, onSelect={
                     paletteId=it.id
                     appearance.edit().putString("palette", it.id).apply()
                 })
                 Surface(Modifier.fillMaxSize(), color=palette.background) {
                     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-                        if (state.navigating) Column(Modifier.fillMaxSize()) {
+                        if(myRecords) kr.ac.campusroute.ui.shared.RouteExchangeScreen(model,state,
+                            onBack={myRecords=false},onSaved={myRecords=false;tab=1},initiallyRecords=true)
+                        else if (state.navigating) Column(Modifier.fillMaxSize()) {
                             Box(Modifier.weight(1f).fillMaxWidth()) {
                                 if (!state.mapPreview) NavigationScreen(model, state, displayLocation.headingDegrees)
                                 else HomeScreen(model, state, displayLocation)
                             }
-                            RouteRecordBar(model, state)
+                            RouteRecordBar(model, state,creatingRoute) { creatingRoute=false }
                             BleRoutePanel(model, state)
                         }
-                        else if (searching) DestinationSearchScreen(model, onBack={ searching=false }, onSelected={
+                        else if (state.departureDialog) kr.ac.campusroute.ui.map.RoutePreviewScreen(model,state,displayLocation)
+                        else if (searching) DestinationSearchScreen(model, onBack={ searching=false;creatingRoute=false }, onSelected={
                             searching=false
                             model.select(it)
                             model.requestStart()
@@ -80,6 +99,12 @@ class MainActivity : ComponentActivity() {
                                 else SharedRoutesScreen(model,state,displayLocation)
                             }
                             CampusBottomTabs(tab) { tab=it; model.clearMessage() }
+                        }
+                        if(!myRecords && !searching && !state.navigating && (tab==0 || state.departureDialog)) {
+                            FilledTonalButton(onClick={createDialog=true},
+                                modifier=Modifier.align(Alignment.TopEnd).padding(end=12.dp,top=if(state.departureDialog) 92.dp else 140.dp)) {
+                                Text("＋ 공유 경로 만들기")
+                            }
                         }
                     }
                 }

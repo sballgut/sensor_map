@@ -27,12 +27,13 @@ import kotlin.math.roundToInt
 private object RouteServerSession { var token="" }
 
 @Composable
-fun RouteExchangeScreen(model: CampusViewModel,state: CampusState,onBack:()->Unit,onSaved:(String)->Unit) {
+fun RouteExchangeScreen(model: CampusViewModel,state: CampusState,onBack:()->Unit,onSaved:(String)->Unit, initiallyRecords: Boolean = false, recordsOnly: Boolean = false) {
     val context=LocalContext.current
     val settings=remember { context.getSharedPreferences("route_server",0) }
     val records=remember { RecordingStore(context) }
     val shared=remember { SharedRouteStore(context,model.campus) }
     val scope=rememberCoroutineScope()
+    var showConnection by remember { mutableStateOf(!recordsOnly) }
     var server by remember { mutableStateOf(settings.getString("url","http://100.105.34.119:8080")!!) }
     var token by remember { mutableStateOf(RouteServerSession.token) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -40,7 +41,7 @@ fun RouteExchangeScreen(model: CampusViewModel,state: CampusState,onBack:()->Uni
     var rows by remember { mutableStateOf(records.all()) }
     var catalog by remember { mutableStateOf<RouteCatalog?>(null) }
     var query by remember { mutableStateOf("") }
-    var tab by remember { mutableIntStateOf(0) }
+    var tab by remember { mutableIntStateOf(if(initiallyRecords) 1 else 0) }
     var submitting by remember { mutableStateOf<JsonObject?>(null) }
     var deleting by remember { mutableStateOf<String?>(null) }
     var segmentIndex by remember { mutableIntStateOf(0) }
@@ -69,14 +70,17 @@ fun RouteExchangeScreen(model: CampusViewModel,state: CampusState,onBack:()->Uni
         return c
     }
     Column(Modifier.fillMaxSize().padding(horizontal=12.dp)) {
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+        if(!recordsOnly) Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
             TextButton(onClick=onBack,enabled=!busy) { Text("저장한 공유 경로") }
             Text("서버 · 내 기록",Modifier.padding(top=12.dp),style=MaterialTheme.typography.titleMedium)
         }
+        if(recordsOnly) TextButton(onClick={showConnection=!showConnection}) { Text(if(showConnection) "서버 연결 설정 접기" else "제출할 서버 연결 설정") }
+        if(showConnection) {
         OutlinedTextField(server,{server=it},label={Text("팀 서버 주소")},singleLine=true,enabled=!busy,modifier=Modifier.fillMaxWidth())
         OutlinedTextField(token,{token=it},label={Text("APP_TOKEN · 디스크 저장 안 함")},singleLine=true,visualTransformation=PasswordVisualTransformation(),enabled=!busy,modifier=Modifier.fillMaxWidth())
         Text("휴대폰도 Tailscale 연결이 필요합니다. 관리자 토큰은 넣지 마세요.",style=MaterialTheme.typography.bodySmall)
-        Row {
+        }
+        if(!recordsOnly) Row {
             TextButton(onClick={tab=0},enabled=!busy) { Text("서버 경로") }
             TextButton(onClick={tab=1;rows=records.all()},enabled=!busy) { Text("내 이동 기록") }
             TextButton(enabled=!busy,onClick={if(ready()) operation {
@@ -115,6 +119,7 @@ fun RouteExchangeScreen(model: CampusViewModel,state: CampusState,onBack:()->Uni
                 }
             }
         } else {
+            if(rows.isEmpty()) Text("아직 저장한 경로가 없어요. 지도에서 공유 경로 만들기로 기록한 뒤 종료하면 여기에 표시됩니다.",Modifier.padding(vertical=16.dp))
             Text("실제 GPS 이동 기록만 제출합니다. 서버 접수와 관리자 공개는 별개입니다.",style=MaterialTheme.typography.bodySmall)
             LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 items(rows,key={it["body"].asJsonObject["client_submission_id"].asString}) { row ->
@@ -127,6 +132,7 @@ fun RouteExchangeScreen(model: CampusViewModel,state: CampusState,onBack:()->Uni
                         Row {
                             TextButton(enabled=!busy && active!=id && !row.has("candidate_id") && status!="rejected",onClick={
                                 if(status=="recording") records.mark(id,"ready")
+                                if(recordsOnly && token.isBlank()) showConnection=true
                                 submitting=records.read(id);segmentIndex=0;title=body["title"].asString;description=body["description"].asString
                             }) { Text("검토·제출") }
                             if(row.has("candidate_id")) TextButton(enabled=!busy,onClick={if(ready()) operation {
@@ -153,12 +159,17 @@ fun RouteExchangeScreen(model: CampusViewModel,state: CampusState,onBack:()->Uni
                     kr.ac.campusroute.location.MapLocationState(kr.ac.campusroute.location.LocationCondition.WAITING),Modifier.fillMaxWidth().height(160.dp),{}, {}, {},initiallyFollowing=false)
                 if(segments.size>1) TextButton(onClick={segmentIndex=(segmentIndex+1)%segments.size}) { Text("다음 기록 구간") }
             }
+            message?.let { Text(it,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall) }
             OutlinedTextField(title,{title=it.take(100)},label={Text("경로 이름")},enabled=!frozen && !busy)
             OutlinedTextField(description,{description=it.take(10000)},label={Text("설명")},enabled=!frozen && !busy,maxLines=4)
             Text("저장된 GPS 위치·시각·정확도·목적지가 팀 서버에 전송됩니다. 관리자가 검토·공개해야 다른 사용자가 받을 수 있습니다. 재전송은 처음 제출한 내용과 ID를 유지합니다.",style=MaterialTheme.typography.bodySmall)
         }},confirmButton={TextButton(enabled=!busy,onClick={if(ready()) operation {
             val c=client();val id=row["body"].asJsonObject["client_submission_id"].asString
-            message=withContext(Dispatchers.IO) { records.send(id,c,title.trim(),description) };submitting=null
+            val receipt=withContext(Dispatchers.IO) { records.send(id,c,title.trim(),description) }
+            message=receipt
+            submitting=null
+            android.widget.Toast.makeText(context,receipt,android.widget.Toast.LENGTH_LONG).show()
+            onBack()
         }}) { Text("동의하고 제출") }},dismissButton={TextButton(enabled=!busy,onClick={submitting=null}) { Text("취소") }})
     }
     deleting?.let { id -> AlertDialog(onDismissRequest={deleting=null},title={Text("기기 기록 삭제")},text={Text("기기의 기록만 삭제합니다. 이미 제출한 서버 기록이나 공개 경로는 삭제되지 않습니다.")},confirmButton={TextButton(onClick={operation { withContext(Dispatchers.IO) { records.delete(id) };deleting=null }},enabled=!busy) { Text("삭제") }},dismissButton={TextButton(onClick={deleting=null}) { Text("취소") }}) }

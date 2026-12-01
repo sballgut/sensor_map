@@ -43,6 +43,43 @@ class CampusViewModelTest {
         return model
     }
 
+    @Test fun routePreviewDoesNotStartGuidanceUntilConfirmed() {
+        val model=model();model.select("goal");model.at(50.0,0.0);model.requestStart()
+        assertTrue(model.state.value.departureDialog)
+        assertNotNull(model.state.value.route)
+        assertFalse(model.state.value.navigating)
+        model.at(70.0,0.0)
+        assertEquals(0.0,model.state.value.travelled,.01)
+        model.start()
+        assertTrue(model.state.value.navigating)
+        assertFalse(model.state.value.departureDialog)
+        assertEquals(230.0,model.state.value.route!!.totalDistance,.01)
+    }
+    @Test fun closingPreviewCancelsPendingCalculation() {
+        val scheduler=TestCoroutineScheduler()
+        val model=model(dispatcher=StandardTestDispatcher(scheduler))
+        model.select("goal");model.at(50.0,0.0);model.requestStart();model.dismissDeparture()
+        scheduler.advanceUntilIdle()
+        assertFalse(model.state.value.departureDialog)
+        assertFalse(model.state.value.planning)
+        assertFalse(model.state.value.navigating)
+        assertNull(model.state.value.route)
+    }
+    @Test fun previewRecoversWhenFreshLocationArrivesWithoutStartingGuidance() {
+        val model=model();model.select("goal");model.at(50.0,0.0,ageMs=6000);model.requestStart()
+        assertNull(model.state.value.route)
+        model.at(50.0,0.0)
+        assertNotNull(model.state.value.route)
+        assertFalse(model.state.value.navigating)
+        assertTrue(model.state.value.departureDialog)
+    }
+    @Test fun startFailureKeepsPreviewAndExplainsLocationProblem() {
+        val model=model();model.select("goal");model.at(50.0,0.0);model.requestStart()
+        model.at(50.0,0.0,ageMs=6000);model.start()
+        assertTrue(model.state.value.departureDialog)
+        assertFalse(model.state.value.navigating)
+        assertNotNull(model.state.value.message)
+    }
     @Test fun startAndProgress() {
         val model=navigating()
         assertEquals(250.0,model.state.value.route!!.totalDistance,.01)
@@ -140,16 +177,32 @@ class CampusViewModelTest {
         assertSame(first,model.state.value.route); assertTrue(model.state.value.offRoute)
         assertFalse(model.at(60.0,0.0).offRoute)
     }
-    @Test fun buildingPauseKeepsOffRouteCountAndDropsArrivalCount() {
-        fun block(x: Double, y: Double)=listOf(Point(x-15,y-15),Point(x+15,y-15),Point(x+15,y+15),Point(x-15,y+15))
-        val built=campus.copy(buildings=listOf(Building("B",Point(60.0,-50.0),30.0,30.0,9.0,block(60.0,-50.0),"b1"),Building("C",Point(250.0,60.0),30.0,30.0,9.0,block(250.0,60.0),"c1")))
-        val off=navigating(model(built)); val first=off.state.value.route
-        repeat(2) { off.at(60.0,-95.0) }
-        val paused=off.at(60.0,-50.0)
-        assertEquals("건물 내부로 추정되어 실외 경로 진행을 잠시 멈춥니다.",paused.message); assertSame(first,paused.route)
-        assertNotSame(first,off.at(60.0,-95.0).route)
-        val end=navigating(model(built),x=200.0); end.at(295.0,0.0); end.at(250.0,60.0)
-        assertFalse(end.at(295.0,0.0).arrived); assertTrue(end.at(296.0,0.0).arrived)
+    private fun buildingAt(x: Double,y: Double)=Building("B",Point(x,y),40.0,40.0,9.0,
+        listOf(Point(x-20,y-20),Point(x+20,y-20),Point(x+20,y+20),Point(x-20,y+20)),"building")
+    @Test fun indoorSharedStartAndProgressAreNotBlocked() {
+        val model=model(campus.copy(buildings=listOf(buildingAt(100.0,0.0))))
+        model.at(90.0,0.0)
+        model.startShared(SharedRoute("s","shared","goal","v",listOf("a","b")))
+        assertTrue(model.state.value.navigating)
+        assertEquals(90.0,model.state.value.travelled,.01)
+        assertEquals(105.0,model.at(105.0,0.0).travelled,.01)
+        assertEquals(RouteOrigin.SHARED,model.state.value.route!!.origin)
+    }
+    @Test fun indoorFarFromWalkwayCanApproachAndJoinSharedRoute() {
+        val model=model(campus.copy(buildings=listOf(buildingAt(150.0,-150.0))))
+        model.at(150.0,-150.0)
+        model.startShared(SharedRoute("s","shared","goal","v",listOf("a","b")))
+        assertTrue(model.state.value.navigating)
+        assertTrue(model.state.value.sharedApproach)
+        assertEquals(-100.0,model.state.value.route!!.nodes.first().position.y,.01)
+        model.at(150.0,-100.0);model.at(20.0,0.0)
+        assertFalse(model.state.value.sharedApproach)
+        assertEquals(listOf("a","b"),model.state.value.route!!.nodes.map { it.id })
+    }
+    @Test fun selectedIndoorBuildingDoesNotBlockNormalDeparture() {
+        val model=model(campus.copy(buildings=listOf(buildingAt(150.0,50.0))))
+        model.select("goal");model.at(150.0,50.0);model.selectIndoorBuilding("B");model.start()
+        assertTrue(model.state.value.navigating)
     }
 
     @Test fun departureOffWalkwayWaitsAndStartsWithinThirtyMetres() {

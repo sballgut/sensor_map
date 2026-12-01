@@ -62,11 +62,12 @@ class DepartureTest {
         assertNull(nearestWalkway(campus(listOf(Edge("a","b",100.0,accessible=false))),Point(60.0,0.0)))
         assertEquals(DepartureResult.NoConnectedPath,planFromPosition(campus(emptyList()),Point(60.0,0.0),"c"))
     }
-    @Test fun insideBuildingWinsOverWalkwayDistance() {
+    @Test fun insideBuildingPlansFromWalkwayWithoutInventingIndoorConnector() {
         fun square(x: Double,y: Double)=Building("B",Point(x,y),20.0,20.0,10.0,listOf(Point(x-10,y-10),Point(x+10,y-10),Point(x+10,y+10),Point(x-10,y+10)),"b1")
         for(position in listOf(Point(60.0,15.0),Point(60.0,-90.0))) {
             val building=square(position.x,position.y)
-            assertEquals(DepartureResult.InsideBuilding(building),planFromPosition(campus(buildings=listOf(building)),position,"c"))
+            val result=found(planFromPosition(campus(buildings=listOf(building)),position,"c"))
+            assertEquals(Point(60.0,0.0),result.route.nodes.first().position)
         }
     }
     @Test fun unknownNodesAreNotConnected() {

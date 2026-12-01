@@ -20,6 +20,21 @@ import kotlin.math.ceil
 
 @Composable
 fun SharedRoutesScreen(model: CampusViewModel, state: CampusState, location: DeviceLocationBinding) {
+    var section by rememberSaveable { mutableIntStateOf(0) }
+    Column(Modifier.fillMaxSize()) {
+        TabRow(selectedTabIndex=section) {
+            Tab(selected=section==0,onClick={section=0},text={Text("받은 경로")})
+            Tab(selected=section==1,onClick={section=1},text={Text("내가 기록한 경로")})
+        }
+        Box(Modifier.weight(1f)) {
+            if(section==0) ReceivedRoutesScreen(model,state,location)
+            else RouteExchangeScreen(model,state,onBack={section=0},onSaved={section=0},initiallyRecords=true,recordsOnly=true)
+        }
+    }
+}
+
+@Composable
+private fun ReceivedRoutesScreen(model: CampusViewModel, state: CampusState, location: DeviceLocationBinding) {
     val context=LocalContext.current
     val store=remember(context,model.campus) { SharedRouteStore(context,model.campus) }
     var routes by remember { mutableStateOf(store.read()) }
@@ -58,7 +73,7 @@ fun SharedRoutesScreen(model: CampusViewModel, state: CampusState, location: Dev
             Text("공유 경로",style=MaterialTheme.typography.headlineSmall)
             TextButton(onClick={picker.launch(arrayOf("application/json","text/plain","application/octet-stream"))},enabled=!busy) { Text(if(busy) "가져오는 중…" else "파일 가져오기") }
         }
-        TextButton(onClick={exchange=true},enabled=!busy) { Text("서버 경로 받기 · 내 이동 기록 제출") }
+        TextButton(onClick={exchange=true},enabled=!busy) { Text("서버에서 경로 받기") }
         error?.let { Text(it,Modifier.padding(horizontal=16.dp),color=MaterialTheme.colorScheme.error) }
         if(selected==null) {
             if(routes.isEmpty()) Column(Modifier.padding(24.dp)) {

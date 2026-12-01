@@ -39,7 +39,6 @@ class CampusViewModel(
     private val mutable = MutableStateFlow(CampusState())
     val state = mutable.asStateFlow()
     private var planning: Job?=null
-    private var indoorSelectedAt: Long = Long.MIN_VALUE
     private var tracker: GuidanceTracker?=null
     private var lastFix: MapFix?=null
     /** Why the last automatic recalculation failed; shown while still off route. */
@@ -58,18 +57,17 @@ class CampusViewModel(
         val current=state.value
         if(lastFix?.elapsedRealtimeMs==fix.elapsedRealtimeMs) return
         val point=projectWgs84(fix.latitude,fix.longitude,campus.originLatitude,campus.originLongitude)
-        if(!current.navigating) { retryDeparture(location,fix,point); return }
+        if(!current.navigating) {
+            if(current.departureDialog && current.route==null && !current.planning && location.canFollow &&
+                isValidFix(fix.source,nowElapsedMs()-fix.elapsedRealtimeMs,fix.accuracyMetres)) start(preview=true)
+            else retryDeparture(location,fix,point)
+            return
+        }
         val route=current.route ?: return
         val tracker=tracker ?: return
         val accuracy=fix.accuracyMetres
         if(current.arrived || !location.canFollow || accuracy==null || !isValidFix(fix.source,nowElapsedMs()-fix.elapsedRealtimeMs,accuracy)) return
         lastFix=fix
-        val building=locateBuilding(campus,point,accuracy)
-        if(building.relation==BuildingRelation.INSIDE_FOOTPRINT && boundaryDistance(point,building.building!!.footprint)>accuracy) {
-            tracker.resetArrivalCount()
-            mutable.update { it.copy(message="건물 내부로 추정되어 실외 경로 진행을 잠시 멈춥니다.") }
-            return
-        }
         val pending=pendingShared
         if(pending!=null && point.distance(pending.nodes.first().position)<=30) {
             pendingShared=null;approachNode=null;follow(pending)
@@ -88,19 +86,23 @@ class CampusViewModel(
             message=when {
                 guidance.arrived && pendingShared!=null -> "공유 경로 시작점까지 이동해 주세요."
                 guidance.arrived -> "목적지 인근 보행로에 도착했습니다."
-                !guidance.offRoute -> null
+                !guidance.offRoute -> indoorNotice(point)
                 route.origin==RouteOrigin.SHARED -> "경로에서 벗어났습니다. 현재 위치에서 다시 찾기를 눌러 주세요."
                 else -> replanProblem ?: "경로에서 벗어났습니다. 새 경로를 찾습니다."
             }) }
         if(guidance.recalculate || waiting && still==null) replan(route,point)
     }
+    private fun indoorNotice(point: Point): String? =
+        if(campus.buildings.any { footprintContains(point,it.footprint) })
+            "건물 인근 보행로부터 안내합니다. 실내 통로·출입구는 지도에 없어 직접 확인해 주세요."
+        else null
     private fun policyFor(route: Route)=if(route.origin==RouteOrigin.SHARED) OffRoutePolicy.SHOW_ONLY else OffRoutePolicy.RECALCULATE
     private fun follow(route: Route) {
         tracker=GuidanceTracker(route.nodes.map { it.position },policyFor(route))
         replanProblem=null
     }
     private fun offWalkway(point: Point): DepartureResult.OffWalkway? = nearestWalkway(campus,point)
-        ?.takeIf { it.distanceMetres>GuidanceCriteria.MAX_START_DISTANCE_METRES }
+        ?.takeIf { it.distanceMetres>GuidanceCriteria.MAX_START_DISTANCE_METRES && indoorNotice(point)==null }
         ?.let { DepartureResult.OffWalkway(it.point,it.distanceMetres,bearing(point,it.point)) }
     private fun offWalkwayMessage(result: DepartureResult.OffWalkway): String {
         val names=listOf("북","북동","동","남동","남","남서","서","북서")
@@ -111,7 +113,6 @@ class CampusViewModel(
         is DepartureResult.Found -> null
         is DepartureResult.OffWalkway -> offWalkwayMessage(result)
         DepartureResult.NoConnectedPath -> "목적지까지 이어진 보행로가 없습니다."
-        is DepartureResult.InsideBuilding -> "${result.building.name.ifBlank { "건물" }} 안으로 추정됩니다. 출구 밖에서 다시 시도해 주세요."
     }
     /** A departure refused for being off the walkway starts again once the walkway is within reach. */
     private fun retryDeparture(location: MapLocationState, fix: MapFix, point: Point) {
@@ -148,38 +149,30 @@ class CampusViewModel(
         }
     }
     fun requestStart() {
-        if(state.value.destination!=null) mutable.update { it.copy(departureDialog=true,offWalkway=null,message=null) }
+        if(state.value.destination!=null) {
+            mutable.update { it.copy(departureDialog=true,route=null,offWalkway=null,message=null) }
+            start(preview=true)
+        }
     }
-    fun dismissDeparture() { mutable.update { it.copy(departureDialog=false) } }
+    fun dismissDeparture() { planning?.cancel(); mutable.update { it.copy(departureDialog=false,planning=false) } }
     fun selectIndoorBuilding(id: String) {
         if(campus.buildings.none { it.id==id && it.footprint.size>=3 }) return
         planning?.cancel()
-        indoorSelectedAt=state.value.location.fix?.elapsedRealtimeMs ?: Long.MIN_VALUE
         mutable.update { it.copy(indoorBuildingId=id,offWalkway=null,departureDialog=false,route=null,planning=false,navigating=false,message=null) }
     }
     fun cancelIndoorDeparture() { mutable.update { it.copy(indoorBuildingId=null,message=null) } }
-    fun start() {
+    fun start(preview: Boolean = false) {
         pendingShared=null;approachNode=null
         mutable.update { it.copy(sharedApproach=false) }
-        dismissDeparture()
         val snapshot=state.value
         val target=campus.destinations.firstOrNull { it.id==snapshot.destination } ?: return
         val fix=snapshot.location.fix
         fun error(message: String) { mutable.update { it.copy(message=message) } }
         if(!snapshot.location.canFollow || fix==null || !isValidFix(fix.source,nowElapsedMs()-fix.elapsedRealtimeMs,fix.accuracyMetres)) {
-            error("정확한 현재 위치가 필요합니다. 위치 권한을 허용하고 실외에서 수신을 기다려 주세요."); return
+            error("정확한 현재 위치가 필요합니다. 위치 권한을 허용하고 수신을 기다려 주세요."); return
         }
         val position=projectWgs84(fix.latitude,fix.longitude,campus.originLatitude,campus.originLongitude)
         if(!containsPoint(position,campus.boundary)) { error("길찾기는 충북대학교 개신캠퍼스 안에서 사용할 수 있습니다."); return }
-        val buildingLocation=locateBuilding(campus,position,fix.accuracyMetres!!)
-        val indoor=campus.buildings.firstOrNull { it.id==snapshot.indoorBuildingId }
-        if(indoor!=null && (fix.elapsedRealtimeMs<=indoorSelectedAt || !canLeaveBuilding(indoor,position,fix.accuracyMetres))) {
-            error("출구 밖에서 새 위치를 기다려 주세요. 건물 외곽과 위치 오차가 겹치면 실외 확인을 보류합니다."); return
-        }
-        if(buildingLocation.relation==BuildingRelation.INSIDE_FOOTPRINT) {
-            error("${buildingLocation.building?.name?.ifBlank { "건물" }} 부근입니다. 출구 밖에서 위치를 다시 확인한 뒤 기본 길찾기를 시작해 주세요.")
-            return
-        }
         planning?.cancel()
         mutable.update { it.copy(planning=true,message=null) }
         planning=viewModelScope.launch {
@@ -193,8 +186,12 @@ class CampusViewModel(
                 mutable.update { it.copy(planning=false,offWalkway=waiting,message=problem) }
                 return@launch
             }
+            if(preview) {
+                mutable.update { it.copy(route=result.route,planning=false,message=null) }
+                return@launch
+            }
             follow(result.route); lastFix=null
-            mutable.update { it.copy(route=result.route,navigating=true,mapPreview=false,travelled=0.0,offRoute=false,arrived=false,planning=false,message=null,indoorBuildingId=null,offWalkway=null) }
+            mutable.update { it.copy(departureDialog=false,route=result.route,navigating=true,mapPreview=false,travelled=0.0,offRoute=false,arrived=false,planning=false,message=null,indoorBuildingId=null,offWalkway=null) }
             updateLocation(state.value.location)
         }
     }
@@ -210,9 +207,6 @@ class CampusViewModel(
             mutable.update { it.copy(message=problem.message) }; return
         }
         val position=projectWgs84(fix.latitude,fix.longitude,campus.originLatitude,campus.originLongitude)
-        if(locateBuilding(campus,position,fix.accuracyMetres!!).relation==BuildingRelation.INSIDE_FOOTPRINT) {
-            mutable.update { it.copy(message="건물 출구 밖에서 위치가 확인된 후 공유 경로를 시작해 주세요.") }; return
-        }
         if(!containsPoint(position,campus.boundary)) {
             mutable.update { it.copy(message="개신캠퍼스 안에서 안내를 시작하세요.") }; return
         }
@@ -227,14 +221,14 @@ class CampusViewModel(
                     mutable.update { it.copy(planning=false,message="공유 시작점까지 직선 ${ceil(position.distance(first)).toInt()}m · 접근 경로를 찾지 못했습니다.") };return@launch
                 }
                 pendingShared=route;approachNode=target.id;follow(result.route);lastFix=null
-                mutable.update { it.copy(destination=shared.destinationId,route=result.route,sharedApproach=true,navigating=true,mapPreview=false,travelled=0.0,offRoute=false,arrived=false,planning=false,message="공유 경로 시작점까지 안내합니다.",offWalkway=null) }
+                mutable.update { it.copy(departureDialog=false,destination=shared.destinationId,route=result.route,sharedApproach=true,navigating=true,mapPreview=false,travelled=0.0,offRoute=false,arrived=false,planning=false,message="공유 경로 시작점까지 안내합니다.",offWalkway=null) }
                 updateLocation(state.value.location)
             }
             return
         }
         pendingShared=null;approachNode=null
         planning?.cancel(); follow(route); lastFix=null
-        mutable.update { it.copy(destination=shared.destinationId,route=route,sharedApproach=false,navigating=true,mapPreview=false,travelled=0.0,offRoute=false,arrived=false,planning=false,message=null,indoorBuildingId=null,offWalkway=null) }
+        mutable.update { it.copy(departureDialog=false,destination=shared.destinationId,route=route,sharedApproach=false,navigating=true,mapPreview=false,travelled=0.0,offRoute=false,arrived=false,planning=false,message=null,indoorBuildingId=null,offWalkway=null) }
         updateLocation(state.value.location)
     }
     fun end() { pendingShared=null;approachNode=null; planning?.cancel(); tracker=null; replanProblem=null; mutable.update { it.copy(navigating=false,sharedApproach=false,mapPreview=false,planning=false,offWalkway=null) } }
