@@ -1,4 +1,6 @@
-# C-1 인계 문서 (작성 중: 4.5까지)
+# C-1 인계 문서
+
+C-2(공유 경로) 담당이 이어서 쓸 함수와, 다른 담당에게 전달할 내용을 적는다.
 
 ## 기준값 (4.1)
 
@@ -108,6 +110,27 @@ val campus = BundleCampusRepository({ installedFolderOrNull() }, AssetCampusRepo
 - `MainActivity`는 아직 `AssetCampusRepository`만 쓴다. 설치 폴더 위치가 정해지면 동기화 담당이 위 예처럼 연결한다.
 - 실제 지도의 최단 거리 시험(`BundledCampusTest`)의 기대값은 앱의 A*가 아니라 별도 Python Dijkstra로 구했다.
 
+## 묶음 내보내기 (4.6)
+
+```sh
+python tools/export_bundle.py                      # data/bundle에 map.json, graph.json, destinations.json
+python -m unittest discover -s tools -p 'test_*.py'
+```
+
+- 기본 지도가 바뀌면 다시 실행한다. 잊으면 Python 시험 `test_committed_bundle_matches_the_packaged_map`이 실패한다.
+- 앱 시험 `ExportedBundleTest`가 `data/bundle`을 검사하고 읽어, 시작 지점을 빼고 기본 지도와 완전히 같은지 확인한다. 시험에서는 패턴이 0개인 `model.json`을 임시로 만들어 쓴다.
+- `map.json`에는 표의 필드 외에 OSM 출처·이용 조건 필드(`source`, `license`, `attribution`, `sourceUrl`, `downloadedAt`)가 더 있다.
+- `startNodeId`는 묶음 형식에 없어 뺐다. 묶음을 읽으면 첫 번째 지점이 시작 지점이 된다. 지금은 3D 둘러보기에서 목적지를 고르지 않았을 때의 기준점으로만 쓰인다.
+- `feature/ae-base`의 서버 코드로 임시 폴더에 발행하고 `shared_routes.Campus`로 읽는 것까지 한 번 확인했다(지점 1,572개, 목적지 98개). 실제 서버에는 발행하지 않았다.
+
+## 하지 못한 것과 이유
+
+- 야외에서 걸으며 하는 경로 진행·이탈·재계산·도착 확인: 기기와 현장이 필요하다. 단위 시험으로만 확인했다.
+- 기기 확인은 사용자가 한 것이다(2026-12-01): 4.5 시점의 앱이 켜지고 지도가 보인다. 실내에서 길찾기를 누르면 "정확한 현재 위치가 필요합니다" 문구가 나온다.
+- 서버 발행: `model.json`이 없고 이 작업의 범위가 아니다.
+- `MainActivity`에 설치된 묶음 연결: 설치 폴더 위치가 정해지지 않았다.
+- `network` 위치가 섞일 때 gps 위치가 판정기까지 오지 못하는 문제: `location/` 담당의 일이다(아래 전달 사항).
+
 ## 개선 후보
 
 - `matchLine`은 선 전체에서 가장 가까운 곳을 고르고, 거리가 같으면 앞쪽을 고른다(기존 `matchRoute`와 같음). 같은 길을 되돌아오는 선이나 교차하는 선에서는 진행이 다른 구간으로 튈 수 있다. 갔다가 그대로 되돌아오는 선은 끝에서 도착하지 못할 수 있다. C-2가 이런 선을 받는다면 직전 진행 위치를 고려하는 맞추기가 필요하다.
@@ -127,5 +150,5 @@ val campus = BundleCampusRepository({ installedFolderOrNull() }, AssetCampusRepo
 ## 담당별 전달 사항
 
 - **동기화 담당:** 지도 앱은 묶음 폴더에서 `map.json`, `graph.json`, `destinations.json`, `model.json`을 읽는다. 수집 앱의 `ReleaseInstaller`는 확장자 없이 `map`, `graph`, `destinations`, `model`로 저장하므로 그 폴더를 그대로 쓸 수 없다. 설치를 확정하기 전에 `checkBundle`만이 아니라 `loadBundle`까지 성공하는지 확인해야, 설치해 놓고 기본 지도로 돌아가는 일을 피할 수 있다. `MainActivity`에 `BundleCampusRepository`를 연결하는 일도 동기화 담당에게 남겼다.
-- **서버 담당:** `feature/ae-base`의 발행 검사는 파일 존재, 파일당 20MiB, JSON 문법까지만 본다. 지도 버전 일치, 구간 끝 지점, 목적지 지점, 전체 80MiB, 모델 구조 검사는 발행 때 하지 않는다. `shared_routes.py`는 `distance` 0도 허용하지만 지시서는 0보다 커야 한다.
+- **서버 담당:** 앱의 기본 지도와 같은 묶음을 먼저 발행하려면 `data/bundle`의 세 파일과 모델 담당의 `model.json`을 한 폴더에 두고 발행한다. `feature/ae-base`의 발행 검사는 파일 존재, 파일당 20MiB, JSON 문법까지만 본다. 지도 버전 일치, 구간 끝 지점, 목적지 지점, 전체 80MiB, 모델 구조 검사는 발행 때 하지 않는다. `shared_routes.py`는 `distance` 0도 허용하지만 지시서는 0보다 커야 한다.
 - **위치 담당:** `AndroidLocationFeed`는 gps와 network 중 최신 하나만 남기므로, 더 늦은 시각의 network 위치 뒤에 온 gps 위치가 버려질 수 있다. `LiveLocationGate`는 max(40m, 초당 6m)를 넘는 이동을 보류하므로, network 위치가 기준이 되면 정상 gps 위치가 보류될 수 있다. 이 경우 안내 판정이 늦어지거나 멈춘다.

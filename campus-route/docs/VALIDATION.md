@@ -1,5 +1,13 @@
 # 검증 기록
 
+## 2026-12-01 C-1 기본 길 안내와 지도 묶음
+
+- testDebugUnitTest / assembleDebug / lintDebug 성공. JVM 시험 159개 통과, 실패/오류 0.
+- Python 시험 8개 통과(기존 지도 가져오기 4개 + 묶음 내보내기 4개).
+- 실제 지도의 출발·도착 12쌍 최단 거리를 별도 Python Dijkstra 값과 대조했다.
+- 내보낸 묶음을 `feature/ae-base` 서버 코드로 임시 폴더에 발행하고 읽었다. 실제 서버 발행은 하지 않았다.
+- 기기: 사용자가 앱 실행과 지도 표시를 확인했다고 알려 왔다(4.5 시점). 야외 보행 중 진행·이탈·재계산·도착은 미수행이다.
+
 ## 2026-11-24 접이식 목적지 패널과 하단 탭
 
 - testDebugUnitTest / assembleDebug / lintDebug 성공.
