@@ -9,7 +9,6 @@ import kr.ac.campusroute.domain.model.*
 import kr.ac.campusroute.location.*
 import kr.ac.campusroute.routing.*
 import kr.ac.campusroute.sharing.*
-import kotlin.math.*
 
 data class CampusState(
     val destination: String? = null,
@@ -23,8 +22,6 @@ data class CampusState(
     val planning: Boolean = false,
     val departureDialog: Boolean = false,
     val indoorBuildingId: String? = null,
-    /** Set while waiting to come within reach of a walkway; planning is retried automatically. */
-    val offWalkway: DepartureResult.OffWalkway? = null,
     val message: String? = null
 )
 class CampusViewModel(
@@ -41,12 +38,15 @@ class CampusViewModel(
     private var lastFix: MapFix?=null
     /** Why the last automatic recalculation failed; shown while still off route. */
     private var replanProblem: String?=null
+    /** Shown while still on the straight approach when that approach passes through a building outline. */
+    private var approachNotice: String?=null
+    private var approachEndMetres=0.0
     private val locationGate=LiveLocationGate(campus.originLatitude,campus.originLongitude)
     fun select(id: String?) {
         if(id!=null && campus.destinations.none { it.id==id }) return
         if(state.value.navigating || state.value.destination==id) return
         planning?.cancel()
-        mutable.update { it.copy(destination=id,route=null,message=null,planning=false,arrived=false,indoorBuildingId=null,offWalkway=null,departureDialog=false) }
+        mutable.update { it.copy(destination=id,route=null,message=null,planning=false,arrived=false,indoorBuildingId=null,departureDialog=false) }
     }
     fun updateLocation(input: MapLocationState) {
         val location=locationGate.update(input)
@@ -55,7 +55,7 @@ class CampusViewModel(
         val current=state.value
         if(lastFix?.elapsedRealtimeMs==fix.elapsedRealtimeMs) return
         val point=projectWgs84(fix.latitude,fix.longitude,campus.originLatitude,campus.originLongitude)
-        if(!current.navigating) { retryDeparture(location,fix,point); return }
+        if(!current.navigating) return
         val route=current.route ?: return
         val tracker=tracker ?: return
         val accuracy=fix.accuracyMetres
@@ -69,47 +69,27 @@ class CampusViewModel(
         }
         val guidance=tracker.update(GuidanceFix(point,accuracy,fix.elapsedRealtimeMs,valid=true))
         if(!guidance.offRoute) replanProblem=null
-        // After a recalculation failed for being off the walkway, watch for coming back within reach.
-        val waiting=current.offWalkway!=null && guidance.offRoute
-        val still=if(waiting) offWalkway(point) else null
-        if(still!=null) replanProblem=offWalkwayMessage(still)
-        mutable.update { it.copy(travelled=guidance.travelledMetres,offRoute=guidance.offRoute,arrived=guidance.arrived,offWalkway=still,
+        mutable.update { it.copy(travelled=guidance.travelledMetres,offRoute=guidance.offRoute,arrived=guidance.arrived,
             message=when {
                 guidance.arrived -> "목적지 인근 보행로에 도착했습니다."
-                !guidance.offRoute -> null
+                !guidance.offRoute -> approachNotice?.takeIf { guidance.travelledMetres<approachEndMetres }
                 route.origin==RouteOrigin.SHARED -> "경로에서 벗어났습니다. 현재 위치에서 다시 찾기를 눌러 주세요."
                 else -> replanProblem ?: "경로에서 벗어났습니다. 새 경로를 찾습니다."
             }) }
-        if(guidance.recalculate || waiting && still==null) replan(route,point)
+        if(guidance.recalculate) replan(route,point)
     }
     private fun policyFor(route: Route)=if(route.origin==RouteOrigin.SHARED) OffRoutePolicy.SHOW_ONLY else OffRoutePolicy.RECALCULATE
-    private fun follow(route: Route) {
+    /** [found] is null for a shared route, which has no approach segment. */
+    private fun follow(route: Route, found: DepartureResult.Found?=null) {
         tracker=GuidanceTracker(route.nodes.map { it.position },policyFor(route))
         replanProblem=null
-    }
-    private fun offWalkway(point: Point): DepartureResult.OffWalkway? = nearestWalkway(campus,point)
-        ?.takeIf { it.distanceMetres>GuidanceCriteria.MAX_START_DISTANCE_METRES }
-        ?.let { DepartureResult.OffWalkway(it.point,it.distanceMetres,bearing(point,it.point)) }
-    private fun offWalkwayMessage(result: DepartureResult.OffWalkway): String {
-        val names=listOf("북","북동","동","남동","남","남서","서","북서")
-        val direction=names[Math.floorMod((result.bearingRadians/(PI/4)).roundToInt(),8)]
-        return "보행로에서 벗어나 있습니다. ${direction}쪽 약 ${ceil(result.distanceMetres).toInt()}m에 보행로가 있습니다."
+        approachNotice=if(found?.approachCrossesBuilding==true) APPROACH_THROUGH_BUILDING else null
+        approachEndMetres=found?.approachMetres ?: 0.0
     }
     private fun problemMessage(result: DepartureResult): String? = when(result) {
         is DepartureResult.Found -> null
-        is DepartureResult.OffWalkway -> offWalkwayMessage(result)
         DepartureResult.NoConnectedPath -> "목적지까지 이어진 보행로가 없습니다."
         is DepartureResult.InsideBuilding -> "${result.building.name.ifBlank { "건물" }} 안으로 추정됩니다. 출구 밖에서 다시 시도해 주세요."
-    }
-    /** A departure refused for being off the walkway starts again once the walkway is within reach. */
-    private fun retryDeparture(location: MapLocationState, fix: MapFix, point: Point) {
-        val current=state.value
-        if(current.offWalkway==null || current.planning || current.departureDialog || !location.canFollow ||
-            (fix.accuracyMetres ?: Double.MAX_VALUE)>GuidanceCriteria.VALID_FIX_MAX_ACCURACY_METRES) return
-        lastFix=fix
-        val still=offWalkway(point)
-        if(still==null) start()
-        else mutable.update { it.copy(offWalkway=still,message=offWalkwayMessage(still)) }
     }
     /** Keeps the old route when no new one can be calculated. */
     private fun replan(route: Route, position: Point) {
@@ -127,23 +107,23 @@ class CampusViewModel(
             val now=state.value
             if(!now.navigating || now.arrived || !now.offRoute || now.route!==route) { mutable.update { it.copy(planning=false) }; return@launch }
             if(result is DepartureResult.Found) {
-                follow(result.route)
-                mutable.update { it.copy(route=result.route,travelled=0.0,offRoute=false,planning=false,offWalkway=null,message=null) }
+                follow(result.route,result)
+                mutable.update { it.copy(route=result.route,travelled=0.0,offRoute=false,planning=false,message=approachNotice) }
             } else {
                 replanProblem=problemMessage(result)
-                mutable.update { it.copy(planning=false,offWalkway=result as? DepartureResult.OffWalkway,message=replanProblem) }
+                mutable.update { it.copy(planning=false,message=replanProblem) }
             }
         }
     }
     fun requestStart() {
-        if(state.value.destination!=null) mutable.update { it.copy(departureDialog=true,offWalkway=null,message=null) }
+        if(state.value.destination!=null) mutable.update { it.copy(departureDialog=true,message=null) }
     }
     fun dismissDeparture() { mutable.update { it.copy(departureDialog=false) } }
     fun selectIndoorBuilding(id: String) {
         if(campus.buildings.none { it.id==id && it.footprint.size>=3 }) return
         planning?.cancel()
         indoorSelectedAt=state.value.location.fix?.elapsedRealtimeMs ?: Long.MIN_VALUE
-        mutable.update { it.copy(indoorBuildingId=id,offWalkway=null,departureDialog=false,route=null,planning=false,navigating=false,message=null) }
+        mutable.update { it.copy(indoorBuildingId=id,departureDialog=false,route=null,planning=false,navigating=false,message=null) }
     }
     fun cancelIndoorDeparture() { mutable.update { it.copy(indoorBuildingId=null,message=null) } }
     fun start() {
@@ -172,20 +152,16 @@ class CampusViewModel(
             val result=withContext(planningDispatcher) { planFromPosition(campus,position,target.nodeId,planner) }
             if(result !is DepartureResult.Found) {
                 val problem=problemMessage(result)
-                val following=state.value.route?.takeIf { state.value.navigating }
-                if(following!=null) replanProblem=problem
-                // A shared route is never replaced automatically, so it does not wait for a walkway.
-                val waiting=(result as? DepartureResult.OffWalkway)?.takeIf { following?.origin!=RouteOrigin.SHARED }
-                mutable.update { it.copy(planning=false,offWalkway=waiting,message=problem) }
+                if(state.value.navigating) replanProblem=problem
+                mutable.update { it.copy(planning=false,message=problem) }
                 return@launch
             }
-            follow(result.route); lastFix=null
-            mutable.update { it.copy(route=result.route,navigating=true,mapPreview=false,travelled=0.0,offRoute=false,arrived=false,planning=false,message=null,indoorBuildingId=null,offWalkway=null) }
+            follow(result.route,result); lastFix=null
+            mutable.update { it.copy(route=result.route,navigating=true,mapPreview=false,travelled=0.0,offRoute=false,arrived=false,planning=false,message=approachNotice,indoorBuildingId=null) }
             updateLocation(state.value.location)
         }
     }
-    /** Leaving the map also stops waiting for a walkway, so guidance cannot start unexpectedly. */
-    fun clearMessage() { mutable.update { it.copy(message=null,offWalkway=null) } }
+    fun clearMessage() { mutable.update { it.copy(message=null) } }
     fun startShared(shared: SharedRoute) {
         val snapshot=state.value
         val fix=snapshot.location.fix
@@ -203,9 +179,12 @@ class CampusViewModel(
             mutable.update { it.copy(message="공유 경로의 시작점 30m 이내로 이동한 뒤 시작해 주세요.") }; return
         }
         planning?.cancel(); follow(route); lastFix=null
-        mutable.update { it.copy(destination=shared.destinationId,route=route,navigating=true,mapPreview=false,travelled=0.0,offRoute=false,arrived=false,planning=false,message=null,indoorBuildingId=null,offWalkway=null) }
+        mutable.update { it.copy(destination=shared.destinationId,route=route,navigating=true,mapPreview=false,travelled=0.0,offRoute=false,arrived=false,planning=false,message=null,indoorBuildingId=null) }
         updateLocation(state.value.location)
     }
-    fun end() { planning?.cancel(); tracker=null; replanProblem=null; mutable.update { it.copy(navigating=false,mapPreview=false,planning=false,offWalkway=null) } }
+    fun end() { planning?.cancel(); tracker=null; replanProblem=null; approachNotice=null; mutable.update { it.copy(navigating=false,mapPreview=false,planning=false) } }
     fun toggleMap() { mutable.update { it.copy(mapPreview=!it.mapPreview) } }
+    private companion object {
+        const val APPROACH_THROUGH_BUILDING="보행로까지 곧장 가는 방향에 건물이 있습니다. 주변 길로 돌아 보행로에 올라선 뒤 안내를 따라 주세요."
+    }
 }

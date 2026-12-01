@@ -37,6 +37,7 @@ class CampusViewModelTest {
         updateLocation(MapLocationState(LocationCondition.VALID,MapFix(latitude,longitude,accuracy,now-ageMs,now-ageMs,source=source)))
         return state.value
     }
+    private fun assertNear(expected: Point, actual: Point) = assertEquals(0.0,expected.distance(actual),.001)
     private fun navigating(model: CampusViewModel=model(), x: Double=50.0, y: Double=0.0): CampusViewModel {
         model.select("goal"); model.at(x,y); model.start()
         assertTrue(model.state.value.navigating)
@@ -66,10 +67,10 @@ class CampusViewModelTest {
         listOf(1,2).forEach { _ -> val state=model.at(60.0,-95.0); assertFalse(state.offRoute); assertNull(state.message) }
         val state=model.at(62.0,-95.0)
         assertNotSame(first,state.route); assertTrue(state.navigating); assertFalse(state.offRoute); assertFalse(state.planning)
-        assertEquals(Point(62.0,-100.0).x,state.route!!.nodes.first().position.x,.01)
-        assertEquals(338.0,state.route.totalDistance,.01)
+        assertNear(Point(62.0,-95.0),state.route!!.nodes.first().position)
+        assertEquals(5.0+338.0,state.route.totalDistance,.01)
         assertEquals(RouteOrigin.LOCAL,state.route.origin)
-        assertEquals(20.0,model.at(82.0,-100.0).travelled,.01)
+        assertEquals(25.0,model.at(82.0,-100.0).travelled,.01)
     }
     @Test fun networkFixesNeverTriggerRecalculation() {
         val model=navigating(); val first=model.state.value.route
@@ -81,29 +82,25 @@ class CampusViewModelTest {
         repeat(5) { model.updateLocation(model.state.value.location) }
         assertFalse(model.state.value.offRoute)
     }
-    @Test fun failedRecalculationKeepsRouteAndRetriesWithinReachOfWalkway() {
+    @Test fun farOffRouteRecalculatesFromCurrentPosition() {
         val model=navigating(); val first=model.state.value.route
         repeat(3) { model.at(60.0,60.0) }
-        var state=model.state.value
-        assertSame(first,state.route); assertTrue(state.navigating); assertTrue(state.offRoute); assertFalse(state.planning)
-        assertEquals(60.0,state.offWalkway!!.distanceMetres,.01)
-        assertTrue(state.message!!.startsWith("보행로에서 벗어나 있습니다. 남쪽 약 "))
-        state=model.at(60.0,45.0)
-        assertSame(first,state.route); assertEquals(45.0,state.offWalkway!!.distanceMetres,.01)
-        state=model.at(60.0,28.0)
-        assertNotSame(first,state.route); assertFalse(state.offRoute); assertNull(state.offWalkway); assertNull(state.message)
+        val state=model.state.value
+        assertNotSame(first,state.route); assertTrue(state.navigating); assertFalse(state.offRoute); assertNull(state.message)
+        assertNear(Point(60.0,60.0),state.route!!.nodes.first().position)
+        assertEquals(60.0+240.0,state.route.totalDistance,.01)
     }
-    @Test fun returningToRouteStopsWaitingForWalkway() {
-        val model=navigating(); val first=model.state.value.route
-        repeat(3) { model.at(60.0,60.0) }
-        val state=model.at(60.0,10.0)
-        assertSame(first,state.route); assertFalse(state.offRoute); assertNull(state.offWalkway); assertNull(state.message)
+    @Test fun standingTwentyFiveMetresFromWalkwayKeepsOneRoute() {
+        // Starting between the off-route limit (20 m) and the old start limit (30 m) used to replan every third fix.
+        val model=model(); model.select("goal"); model.at(60.0,25.0); model.start()
+        val first=model.state.value.route
+        repeat(9) { val state=model.at(60.0,25.0); assertSame(first,state.route); assertFalse(state.offRoute) }
     }
     @Test fun disconnectedStreetKeepsRouteAndSaysSo() {
         val model=navigating(); val first=model.state.value.route
         listOf(150.0,300.0,395.0).forEach { model.at(60.0,it) }
         val state=model.state.value
-        assertSame(first,state.route); assertTrue(state.offRoute); assertNull(state.offWalkway)
+        assertSame(first,state.route); assertTrue(state.offRoute)
         assertEquals("목적지까지 이어진 보행로가 없습니다.",state.message)
     }
     @Test fun returningToRouteWhilePlanningKeepsOldRoute() {
@@ -152,24 +149,24 @@ class CampusViewModelTest {
         assertFalse(end.at(295.0,0.0).arrived); assertTrue(end.at(296.0,0.0).arrived)
     }
 
-    @Test fun departureOffWalkwayWaitsAndStartsWithinThirtyMetres() {
+    @Test fun departureFarFromWalkwayStartsAtCurrentPosition() {
         val model=model(); model.select("goal"); model.at(60.0,50.0); model.start()
-        var state=model.state.value
-        assertFalse(state.navigating); assertEquals(50.0,state.offWalkway!!.distanceMetres,.01); assertTrue(state.message!!.contains("남쪽"))
-        state=model.at(60.0,40.0)
-        assertFalse(state.navigating); assertEquals(40.0,state.offWalkway!!.distanceMetres,.01)
-        state=model.at(60.0,29.0)
-        assertTrue(state.navigating); assertNull(state.offWalkway); assertNull(state.message)
+        val state=model.state.value
+        assertTrue(state.navigating); assertNull(state.message)
+        assertNear(Point(60.0,50.0),state.route!!.nodes.first().position)
+        assertEquals(50.0+240.0,state.route.totalDistance,.01)
     }
-    @Test fun leavingMapOrChangingDestinationCancelsWaiting() {
-        for(cancel in listOf<(CampusViewModel) -> Unit>({ it.clearMessage() },{ it.select("far") },{ it.requestStart() })) {
-            val model=model(); model.select("goal"); model.at(60.0,50.0); model.start(); cancel(model)
-            assertFalse(model.at(60.0,10.0).navigating)
-        }
+    @Test fun approachThroughBuildingWarnsUntilWalkwayIsReached() {
+        val wall=listOf(Point(50.0,10.0),Point(70.0,10.0),Point(70.0,40.0),Point(50.0,40.0))
+        val model=model(campus.copy(buildings=listOf(Building("벽",Point(60.0,25.0),20.0,30.0,9.0,wall,"w"))))
+        model.select("goal"); model.at(60.0,50.0); model.start()
+        assertTrue(model.state.value.navigating); assertTrue(model.state.value.message!!.contains("건물"))
+        assertTrue(model.at(61.0,48.0).message!!.contains("건물"))
+        assertNull(model.at(80.0,0.0).message)
     }
     @Test fun departureWithoutConnectedPathSaysSo() {
         val model=model(); model.select("goal"); model.at(60.0,395.0); model.start()
-        assertFalse(model.state.value.navigating); assertNull(model.state.value.offWalkway)
+        assertFalse(model.state.value.navigating)
         assertEquals("목적지까지 이어진 보행로가 없습니다.",model.state.value.message)
     }
     @Test fun departureStillAcceptsNetworkFix() {

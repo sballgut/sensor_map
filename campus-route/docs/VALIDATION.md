@@ -1,5 +1,11 @@
 # 검증 기록
 
+## 2026-12-01 현재 위치에서 바로 출발 (30m 출발 제한 제거)
+
+- 로컬 Kotlin 2.0.21 컴파일러로 JVM 단위 시험 151개(Kotlin) 통과. Android SDK 다운로드가 막힌 환경이라 Gradle `testDebugUnitTest`/`assembleDebug`/`lintDebug`는 이 변경에서 아직 실행하지 않았다. ViewModel 시험은 Android/coroutines-test 대체 코드 위에서 돌렸다.
+- 실제 지도 캠퍼스 안 무작위 500개 위치: 경로 찾음 410(건물 경고 4), 건물 안 79, 이어진 길 없음 11(대부분 끊긴 목적지 3곳). 연결선 중앙값 10.5m, 최대 91m.
+- 기기·야외 보행 확인은 미수행.
+
 ## 2026-12-01 C-1 기본 길 안내와 지도 묶음
 
 - testDebugUnitTest / assembleDebug / lintDebug 성공. JVM 시험 159개 통과, 실패/오류 0.

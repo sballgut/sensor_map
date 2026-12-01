@@ -2,8 +2,15 @@ package kr.ac.campusroute.routing
 
 /** Agreed guidance and map-bundle thresholds. Use these instead of repeating the numbers. */
 object GuidanceCriteria {
-    /** Farther than this from every walkable edge, no route is calculated. */
-    const val MAX_START_DISTANCE_METRES = 30.0
+    /**
+     * Departure has no distance limit: a straight approach joins the nearest walkway. When that walkway
+     * does not reach the destination, other walkways at most this much farther than the nearest are tried.
+     */
+    const val APPROACH_SLACK_METRES = 30.0
+    /** At most this many walkways are tried for one departure. */
+    const val APPROACH_MAX_CANDIDATES = 8
+    /** Closer than this to a walkway counts as standing on it; no approach segment is added. */
+    const val ON_WALKWAY_METRES = 0.01
 
     const val ARRIVAL_MAX_ACCURACY_METRES = 20.0
     const val ARRIVAL_END_RADIUS_METRES = 15.0
