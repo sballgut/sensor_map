@@ -15,20 +15,21 @@ import kotlinx.coroutines.launch
 class AndroidLocationFeed(context: Context) : LocationFeed {
     private val app = context.applicationContext
     private val manager = app.getSystemService(LocationManager::class.java)
-    private var latest: MapFix? = null
     fun hasPermission() = app.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED || hasFinePermission()
     private fun hasFinePermission() = app.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
     @SuppressLint("MissingPermission")
     override fun updates() = callbackFlow {
+        val preferred = PreferredLocation()
         var registered = false
         var available = false
         fun emitState() {
-            if (!hasPermission()) { latest=null; trySend(MapLocationState(LocationCondition.PERMISSION_REQUIRED)); return }
-            val enabled = manager?.let { it.isProviderEnabled(LocationManager.GPS_PROVIDER) || it.isProviderEnabled(LocationManager.NETWORK_PROVIDER) } == true
-            if (!enabled) { trySend(MapLocationState(LocationCondition.DISABLED, latest)); return }
-            val value = latest
-            trySend(if (value != null) classifyFix(value, SystemClock.elapsedRealtime()) else MapLocationState(if (available) LocationCondition.WAITING else LocationCondition.UNAVAILABLE))
+            if (!hasPermission()) { preferred.clear(); trySend(MapLocationState(LocationCondition.PERMISSION_REQUIRED)); return }
+            val gps = runCatching { manager?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true }.getOrDefault(false)
+            val network = runCatching { manager?.isProviderEnabled(LocationManager.NETWORK_PROVIDER) == true }.getOrDefault(false)
+            if (!gps && !network) { preferred.clear(); trySend(MapLocationState(LocationCondition.DISABLED)); return }
+            trySend(preferred.select(SystemClock.elapsedRealtime(), gps, network, hasFinePermission())
+                ?: MapLocationState(if (available) LocationCondition.WAITING else LocationCondition.UNAVAILABLE))
         }
         fun accept(location: Location) {
             if (!hasPermission()) { emitState(); return }
@@ -40,9 +41,7 @@ class AndroidLocationFeed(context: Context) : LocationFeed {
                     !hasFinePermission(), location.provider ?: "device",
                     if (Build.VERSION.SDK_INT >= 31) location.isMock else location.isFromMockProvider)
             }.getOrNull() ?: return
-            val old=latest
-            if (old != null && fix.elapsedRealtimeMs <= old.elapsedRealtimeMs) return
-            latest=fix
+            preferred.accept(fix)
             emitState()
         }
         val listener = object : LocationListener {
@@ -62,7 +61,7 @@ class AndroidLocationFeed(context: Context) : LocationFeed {
                         manager.requestLocationUpdates(provider, 1000L, 0f, listener, Looper.getMainLooper())
                         available=true
                         manager.getLastKnownLocation(provider)?.let(::accept)
-                    } catch (_: SecurityException) { latest=null }
+                    } catch (_: SecurityException) { preferred.clear() }
                       catch (_: IllegalArgumentException) { /* Provider absent on this device. */ }
                 }
             }
@@ -76,6 +75,7 @@ class AndroidLocationFeed(context: Context) : LocationFeed {
         val expiry = launch { while (true) { delay(1000); emitState() } }
         awaitClose {
             expiry.cancel()
+            preferred.clear()
             runCatching { manager?.removeUpdates(listener) }
             if (registered) app.unregisterReceiver(receiver)
         }

@@ -94,7 +94,11 @@ private fun MapControl(label: String, description: String, onClick: () -> Unit) 
 
 fun locationMessage(state: MapLocationState, denied: Boolean = false): String {
     val accuracy=state.fix?.accuracyMetres?.let { " · 정확도 반경 약 ${ceil(it).toInt()}m" }.orEmpty()
-    val sourceLabel=if(state.fix?.isMock==true) "시험 위치 (Mock)" else "현재 위치"
+    val sourceLabel=if(state.fix?.isMock==true) "시험 위치 (Mock)" else when(state.fix?.source) {
+        "gps" -> "GPS 위치"
+        "network" -> "네트워크 대체 위치"
+        else -> "현재 위치"
+    }
     return when(state.condition) {
         LocationCondition.PERMISSION_REQUIRED -> if(denied) "위치 권한 거부됨 · 현재 위치 없음" else "위치 권한 필요 · 현재 위치 없음"
         LocationCondition.WAITING -> "현재 위치 수신 대기 · 실외에서 잠시 기다려 주세요"

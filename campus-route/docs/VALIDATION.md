@@ -179,3 +179,9 @@ Kotlin 파일의 기준 디렉터리는 `app/src/main/java/kr/ac/campusroute/`�
 - adb devices에 연결 기기가 없어 실제 BLE·권한 화면·보행·Galaxy S26+ 레이아웃 검증은 수행하지 못했다. 빌드 성공은 현장 수신 성공이나 경로 확인 정확도 검증이 아니다.
 - APK: app/build/outputs/apk/debug/app-debug.apk. 구체적인 동작·출처·한계는 BLE_ROUTE_PATTERNS.md 참조.
 - 사용자 지시에 따라 GitHub push는 수행하지 않는다.
+
+## 2026-12-01 GPS 우선·네트워크 대체
+
+- testDebugUnitTest / assembleDebug / lintDebug --offline 성공. 단위 테스트 99개 실패/오류 0.
+- 제공자별 시각 분리, 최근 network보다 GPS 우선, 5초 경계, GPS 부정확·비활성 대체, GPS 복구, 대략적 권한·미측정 정확도·미래 시각·출처 전환 점프를 검증했다.
+- GitHub 푸시는 하지 않음. work/c1-guidance 미병합. 이 수정의 현장 GPS/네트워크 전환과 실제 단말 화면 검증은 미수행.
