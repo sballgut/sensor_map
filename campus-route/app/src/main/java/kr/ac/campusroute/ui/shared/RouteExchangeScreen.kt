@@ -38,6 +38,11 @@ fun RouteExchangeScreen(model: CampusViewModel,state: CampusState,onBack:()->Uni
     var server by remember { mutableStateOf(settings.getString("url","http://100.105.34.119:8080")!!) }
     val tokenStore=remember { ServerTokenStore(context) }
     var token by remember { mutableStateOf("") }
+    var tokenDialog by remember { mutableStateOf(false) }
+    var tokenDraft by remember { mutableStateOf("") }
+    var saveToken by remember { mutableStateOf(true) }
+    var tokenError by remember { mutableStateOf<String?>(null) }
+    fun openTokenDialog() { tokenDraft=token;tokenError=null;tokenDialog=true }
     var tokenNotice by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(server) {
         tokenNotice=null
@@ -59,6 +64,7 @@ fun RouteExchangeScreen(model: CampusViewModel,state: CampusState,onBack:()->Uni
     val active by RouteRecordingService.active.collectAsState()
     val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { message=if(it) "연결 권한 허용됨 · 작업 버튼을 다시 눌러 주세요" else "로컬 네트워크 권한이 필요합니다" }
     fun ready(): Boolean {
+        if(token.isBlank()) { openTokenDialog();return false }
         if(Build.VERSION.SDK_INT>=37 && context.checkSelfPermission("android.permission.ACCESS_LOCAL_NETWORK")!=PackageManager.PERMISSION_GRANTED) {
             permission.launch("android.permission.ACCESS_LOCAL_NETWORK");return false
         }
@@ -86,16 +92,8 @@ fun RouteExchangeScreen(model: CampusViewModel,state: CampusState,onBack:()->Uni
         if(recordsOnly) TextButton(onClick={showConnection=!showConnection}) { Text(if(showConnection) "서버 연결 설정 접기" else "제출할 서버 연결 설정") }
         if(showConnection) {
         OutlinedTextField(server,{token="";server=it},label={Text("팀 서버 주소")},singleLine=true,enabled=!busy,modifier=Modifier.fillMaxWidth())
-        OutlinedTextField(token,{token=it},label={Text("APP_TOKEN")},singleLine=true,visualTransformation=PasswordVisualTransformation(),enabled=!busy,modifier=Modifier.fillMaxWidth())
-        Row {
-            TextButton(enabled=!busy && token.isNotBlank(),onClick={
-                try { tokenStore.save(server,token);settings.edit().putString("url",server.trim().trimEnd('/')).apply();tokenNotice="이 폰에 암호화하여 저장했어요." }
-                catch(e: Exception) { tokenNotice="토큰을 저장하지 못했습니다. 서버 주소와 입력을 확인하세요." }
-            }) { Text("토큰 저장") }
-            TextButton(enabled=!busy,onClick={
-                try { tokenStore.delete(server);token="";RouteServerSession.token="";RouteServerSession.server="";tokenNotice="저장한 토큰을 삭제했어요." }
-                catch(e: Exception) { tokenNotice="토큰 삭제 실패 · 서버 주소를 확인하세요." }
-            }) { Text("저장 토큰 삭제") }
+        TextButton(enabled=!busy,onClick={openTokenDialog()}) {
+            Text(if(token.isBlank()) "토큰 설정" else "토큰 설정 · 입력됨")
         }
         tokenNotice?.let { Text(it,style=MaterialTheme.typography.bodySmall) }
         Text("휴대폰도 Tailscale 연결이 필요합니다. 관리자 토큰은 넣지 마세요.",style=MaterialTheme.typography.bodySmall)
@@ -209,4 +207,35 @@ fun RouteExchangeScreen(model: CampusViewModel,state: CampusState,onBack:()->Uni
         }}) { Text("동의하고 제출") }},dismissButton={TextButton(enabled=!busy,onClick={submitting=null}) { Text("취소") }})
     }
     deleting?.let { id -> AlertDialog(onDismissRequest={deleting=null},title={Text("기기 기록 삭제")},text={Text("기기의 기록만 삭제합니다. 이미 제출한 서버 기록이나 공개 경로는 삭제되지 않습니다.")},confirmButton={TextButton(onClick={operation { withContext(Dispatchers.IO) { records.delete(id) };deleting=null }},enabled=!busy) { Text("삭제") }},dismissButton={TextButton(onClick={deleting=null}) { Text("취소") }}) }
+    if(tokenDialog) AlertDialog(onDismissRequest={tokenDialog=false;tokenDraft=""},
+        title={Text("서버 토큰 설정")},
+        text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            Text(server,style=MaterialTheme.typography.bodySmall)
+            OutlinedTextField(tokenDraft,{tokenDraft=it;tokenError=null},label={Text("APP_TOKEN")},singleLine=true,
+                visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
+            Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+                Checkbox(checked=saveToken,onCheckedChange={saveToken=it})
+                Text("이 폰에 암호화하여 저장",style=MaterialTheme.typography.bodyMedium)
+            }
+            Text("저장하면 다음에도 자동으로 불러옵니다. 관리자 토큰은 입력하지 마세요.",style=MaterialTheme.typography.bodySmall)
+            tokenError?.let {Text(it,color=MaterialTheme.colorScheme.error)}
+            TextButton(onClick={
+                try {
+                    tokenStore.delete(server);token="";tokenDraft="";RouteServerSession.token="";RouteServerSession.server=""
+                    tokenNotice="저장한 토큰을 삭제했어요.";tokenDialog=false
+                } catch(e: Exception) {tokenError="토큰 삭제 실패 · 서버 주소를 확인하세요."}
+            }) { Text("저장 토큰 삭제") }
+        }},
+        confirmButton={TextButton(enabled=tokenDraft.isNotBlank(),onClick={
+            try {
+                val c=RouteServerClient(server,tokenDraft.trim())
+                if(saveToken) tokenStore.save(c.base,tokenDraft.trim()) else tokenStore.delete(c.base)
+                token=tokenDraft.trim();RouteServerSession.server=c.base;RouteServerSession.token=token
+                settings.edit().putString("url",c.base).apply()
+                tokenNotice=if(saveToken) "토큰을 저장했어요." else "이번 실행에서만 사용합니다."
+                tokenDraft="";tokenDialog=false
+            } catch(e: Exception) {tokenError="설정 실패 · 서버 주소와 토큰을 확인하세요."}
+        }) {Text(if(saveToken) "저장하고 적용" else "적용")}},
+        dismissButton={TextButton(onClick={tokenDialog=false;tokenDraft=""}) {Text("취소")}})
+
 }

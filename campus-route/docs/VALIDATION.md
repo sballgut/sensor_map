@@ -273,3 +273,5 @@ Kotlin 파일의 기준 디렉터리는 `app/src/main/java/kr/ac/campusroute/`�
 - adb 연결 기기 없음. APK 생성 완료, 실기기 UI·Android Keystore 저장 후 앱 재실행·실외 보행·실제 서버 왕복은 미검증. 서버 운영 데이터는 이 작업에서 변경하지 않음.
 
 2026-12-02 위치 혼용·문구 정리: GPS/네트워크 유효 후보의 정확도+나이 점수 선택과 동률 GPS 규칙 적용. 혼용 선택·복귀·정확도·동률 테스트 추가/갱신. testDebugUnitTest/assembleDebug/lintDebug --offline 및 diff 검사 통과. 실제 실내외 위치 전환/보행 정확도는 미검증. 오래된 위치는 문구만 숨기고 회색·진행 중지는 유지. 푸시 없음.
+
+2026-12-02 토큰 팝업: 인라인 입력을 토큰 설정 버튼/대화상자로 변경. 초안 취소 시 미적용, 저장 선택/실행 중만 사용/삭제 지원, 토큰 없음 시 서버 작업 대신 팝업 표시. testDebugUnitTest/assembleDebug/lintDebug --offline 및 diff 검사 통과. 기기 연결 없음으로 설치·실기기 팝업 확인 미수행. 푸시 없음.
