@@ -2,43 +2,30 @@ package kr.ac.campusroute.sharing
 
 import android.content.Context
 import kr.ac.campusroute.domain.model.Campus
-import org.json.JSONArray
-import org.json.JSONObject
 
-/** Only explicitly imported route definitions are stored, never the user's measured positions. */
+/**
+ * Shared routes kept on the phone. Only explicitly received route definitions are stored, never the user's
+ * measured positions. Format, checks and states are in [SharedRouteArchive]; this class only supplies the storage.
+ */
 class SharedRouteStore(context: Context, private val campus: Campus) {
     private val preferences=context.applicationContext.getSharedPreferences("received_routes",Context.MODE_PRIVATE)
-    fun read(): List<SharedRoute> = runCatching {
-        val array=JSONArray(preferences.getString("routes","[]"))
-        (0 until array.length()).mapNotNull { index -> runCatching { decode(array.getJSONObject(index)).also { it.resolve(campus) } }.getOrNull() }
-    }.getOrDefault(emptyList())
-    fun import(text: String): SharedRoute {
-        require(text.toByteArray(Charsets.UTF_8).size<=256*1024) { "경로 파일이 너무 큽니다. 최대 256KB입니다." }
-        val route=decode(JSONObject(text)); route.resolve(campus)
-        val old=read()
-        require(old.none { it.id==route.id }) { "이미 받은 경로입니다. 기존 경로를 삭제한 뒤 다시 가져오세요." }
-        require(old.size<100) { "최대 100개까지 보관할 수 있습니다. 사용하지 않는 경로를 삭제하세요." }
-        write(listOf(route)+old)
-        return route
-    }
-    fun save(route: SharedRoute) {
-        route.resolve(campus)
-        val old=read(); require(old.none { it.id==route.id }) { "이미 저장한 경로입니다." }
-        require(old.size<100) { "최대 100개까지 보관합니다." }
-        write(listOf(route)+old)
-    }
-    fun withdrawn(): Set<String> = preferences.getStringSet("withdrawn",emptySet())!!.toSet()
-    fun markWithdrawn(ids: Set<String>) { check(preferences.edit().putStringSet("withdrawn",withdrawn()+ids).commit()) }
-    fun delete(id: String) { write(read().filterNot { it.id==id }) }
-    private fun write(routes: List<SharedRoute>) {
-        val array=JSONArray(); routes.forEach { array.put(encode(it)) }
-        check(preferences.edit().putString("routes",array.toString()).commit()) { "경로를 저장하지 못했습니다." }
-    }
-    private fun decode(json: JSONObject): SharedRoute {
-        require(json.getInt("schemaVersion")==1) { "지원하지 않는 공유 파일 버전입니다." }
-        val ids=json.getJSONArray("nodeIds")
-        return SharedRoute(json.getString("id"),json.getString("title"),json.getString("destinationId"),json.getString("mapVersion"),(0 until ids.length()).map { ids.getString(it) },
-            json.optJSONArray("polyline")?.let { a -> (0 until a.length()).map { i -> val p=a.getJSONArray(i); GeoPoint(p.getDouble(0),p.getDouble(1)) } } ?: emptyList(),json.optString("startLabel"),json.optString("note"))
-    }
-    private fun encode(route: SharedRoute)=JSONObject().put("schemaVersion",1).put("id",route.id).put("title",route.title).put("destinationId",route.destinationId).put("mapVersion",route.mapVersion).put("nodeIds",JSONArray(route.nodeIds)).put("polyline",JSONArray().apply { route.polyline.forEach { put(JSONArray(listOf(it.latitude,it.longitude))) } }).put("startLabel",route.startLabel).put("note",route.note)
+    private val archive=SharedRouteArchive(object: SharedRouteStorage {
+        override fun readRoutes(): String? = preferences.getString("routes",null)
+        override fun writeRoutes(text: String) { check(preferences.edit().putString("routes",text).commit()) { "경로를 저장하지 못했습니다." } }
+        override fun readWithdrawn(): Set<String> = preferences.getStringSet("withdrawn",emptySet())!!.toSet()
+        override fun writeWithdrawn(ids: Set<String>) { check(preferences.edit().putStringSet("withdrawn",ids).commit()) { "철회 상태를 저장하지 못했습니다." } }
+    })
+    /** Every stored route with its state on this map. A route that cannot be used stays in the list. */
+    fun entries(): List<StoredRoute> = archive.entries(campus)
+    fun import(text: String): SharedRoute = archive.import(text,campus)
+    fun save(route: SharedRoute) = archive.save(route,campus)
+    fun withdrawn(): Set<String> = archive.withdrawn()
+    fun markWithdrawn(ids: Set<String>) = archive.markWithdrawn(ids)
+    /** [key] is [StoredRoute.key]. */
+    fun delete(key: String) = archive.delete(key)
+    /**
+     * Call after the phone's map has been replaced with [newCampus]: judges every stored route against it.
+     * Graph routes whose nodes are gone or no longer joined come back as MAP_CHANGED; nothing is deleted or rewritten.
+     */
+    fun recheck(newCampus: Campus): List<StoredRoute> = archive.entries(newCampus)
 }

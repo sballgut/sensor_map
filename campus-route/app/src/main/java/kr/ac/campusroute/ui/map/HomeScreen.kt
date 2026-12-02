@@ -41,13 +41,6 @@ fun HomeScreen(model: CampusViewModel, state: CampusState, location: DeviceLocat
         D1Destination(d.id,d.name,"건물 인근 보행로","OSM 지도 기반 목적지입니다. 실제 건물 출입구와 통행 가능 여부를 현장에서 확인하세요.",n.latitude,n.longitude,false,listOf(d.name.substringBefore(" ·")))
     } }
     Column(Modifier.fillMaxSize().imePadding()) {
-        if (state.offWalkway != null) Surface(tonalElevation = 2.dp) {
-            Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                Text(state.message ?: "보행로 접근 대기", style=MaterialTheme.typography.bodyMedium)
-                Text("보행로 30m 이내에서 위치가 확인되면 안내를 시작합니다.", style=MaterialTheme.typography.bodySmall)
-                TextButton(onClick=model::clearMessage) { Text("시작 대기 취소") }
-            }
-        }
         AndroidView(modifier=Modifier.weight(1f).fillMaxWidth(), factory={ context ->
             DestinationHomeView(context) {}.apply host@ {
                 setSearchAction(onSearch)

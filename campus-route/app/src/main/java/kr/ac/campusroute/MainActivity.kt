@@ -30,6 +30,7 @@ import kr.ac.campusroute.ui.navigation.NavigationScreen
 import kr.ac.campusroute.ble.BleRoutePanel
 import kr.ac.campusroute.ui.shared.RouteRecordBar
 import kr.ac.campusroute.sharing.RouteRecordingService
+import kr.ac.campusroute.sharing.SharedRouteStore
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -43,7 +44,12 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF2166F3), background = palette.background, surface = Color.White, secondaryContainer = palette.selected, onSecondaryContainer = Color(0xFF303030), surfaceVariant = palette.background, onSurfaceVariant = Color(0xFF555555))) {
                 val model: CampusViewModel = viewModel(factory = object : ViewModelProvider.Factory {
                     @Suppress("UNCHECKED_CAST")
-                    override fun <T : ViewModel> create(modelClass: Class<T>): T = CampusViewModel(AssetCampusRepository(assets).load()) as T
+                    override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                        val campus = AssetCampusRepository(assets).load()
+                        // Withdrawn routes are refused when guidance starts, not only by the screens that list them.
+                        val received = SharedRouteStore(applicationContext, campus)
+                        return CampusViewModel(campus, withdrawnRouteIds = { received.withdrawn() }) as T
+                    }
                 })
                 val state by model.state.collectAsStateWithLifecycle()
                 LaunchedEffect(state.navigating,state.arrived) {

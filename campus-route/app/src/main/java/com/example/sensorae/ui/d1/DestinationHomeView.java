@@ -57,7 +57,7 @@ public final class DestinationHomeView extends LinearLayout {
         if (routeMessage.equals(message) && routeEnabled == enabled) return;
         routeMessage = message; routeEnabled = enabled; renderSheet();
     }
-    public void setLocationStatus(String message) { locationStatus.setText(message); }
+    public void setLocationStatus(String message) { locationStatus.setText(message); locationStatus.setVisibility(message == null || message.trim().isEmpty() ? GONE : VISIBLE); }
     public void setSearchAction(Runnable action) {
         search.setFocusable(false);
         search.setOnClickListener(view -> action.run());
@@ -114,7 +114,7 @@ public final class DestinationHomeView extends LinearLayout {
 
         sheetContainer = column();
         sheetContainer.setBackground(background(Color.WHITE, 24));
-        sheetHandle = text("━━   목적지 선택   ⌃", 14, MUTED);
+        sheetHandle = text("━━   ⌃", 14, MUTED);
         sheetHandle.setGravity(Gravity.CENTER);
         sheetHandle.setContentDescription("목적지 목록 펼치기");
         sheetHandle.setOnClickListener(v -> setSheetExpanded(!sheetExpanded));
@@ -165,7 +165,7 @@ public final class DestinationHomeView extends LinearLayout {
         if (sheetContainer == null) return;
         ViewGroup.LayoutParams params = sheetContainer.getLayoutParams();
         if (params != null) { params.height = expanded ? expandedSheetHeight() : dp(100); sheetContainer.setLayoutParams(params); }
-        sheetHandle.setText(expanded ? "━━   목적지 선택   ⌄" : "━━   목적지 선택   ⌃");
+        sheetHandle.setText(expanded ? "━━   ⌄" : "━━   ⌃");
         sheetHandle.setContentDescription(expanded ? "목적지 목록 접기" : "목적지 목록 펼치기");
     }
 
@@ -202,7 +202,8 @@ public final class DestinationHomeView extends LinearLayout {
     private void renderSheet() {
         if (sheet == null) return;
         boolean demo = false; for (Destination d : controller.destinations()) if (d.isDemo) demo = true;
-        modeLabel.setText(demo ? "시험 모드 · 목적지 예시" : "개신캠퍼스 · OSM 보행로 / 현장 확인 전");
+        modeLabel.setText(demo ? "시험 모드 · 목적지 예시" : "");
+        modeLabel.setVisibility(demo ? VISIBLE : GONE);
         sheet.removeAllViews();
         Destination selected = controller.selected();
         if (selected != null) {

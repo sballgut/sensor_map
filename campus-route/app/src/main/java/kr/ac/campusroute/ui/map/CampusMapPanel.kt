@@ -31,6 +31,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import kr.ac.campusroute.domain.model.*
 import kr.ac.campusroute.routing.routePose
+import kr.ac.campusroute.routing.hasUnmappedApproach
 import kr.ac.campusroute.ui.*
 import kr.ac.campusroute.location.*
 import kotlin.math.*
@@ -119,7 +120,7 @@ fun locationMessage(state: MapLocationState, denied: Boolean = false): String {
     val accuracy=state.fix?.accuracyMetres?.let { " · 정확도 반경 약 ${ceil(it).toInt()}m" }.orEmpty()
     val sourceLabel=if(state.fix?.isMock==true) "시험 위치 (Mock)" else when(state.fix?.source) {
         "gps" -> "GPS 위치"
-        "network" -> "네트워크 대체 위치"
+        "network" -> "네트워크 위치"
         else -> "현재 위치"
     }
     return when(state.condition) {
@@ -127,7 +128,7 @@ fun locationMessage(state: MapLocationState, denied: Boolean = false): String {
         LocationCondition.WAITING -> "현재 위치 수신 대기 · 실외에서 잠시 기다려 주세요"
         LocationCondition.VALID -> "$sourceLabel · ${state.ageSeconds ?: 0}초 전$accuracy"
         LocationCondition.UNCERTAIN -> "위치 불확실${if(state.fix?.approximate==true) " (대략적 위치)" else ""}$accuracy"
-        LocationCondition.STALE -> "위치 신호 공백 · 마지막 위치 ${state.ageSeconds ?: 0}초 전"
+        LocationCondition.STALE -> ""
         LocationCondition.DISABLED -> "기기 위치 서비스 꺼짐 · 실시간 위치 아님"
         LocationCondition.UNAVAILABLE -> "위치 제공자 사용 불가 · 현재 위치 없음"
         LocationCondition.PAUSED -> "위치 갱신 일시 중지 · 실시간 위치 아님"
@@ -178,12 +179,25 @@ private fun CampusMap(campus: Campus, route: Route?, current: Point?, accuracy: 
             } else drawRect(Color(0xFFF8F8F8), c - Offset(dim.width / 2, dim.height / 2), dim)
             if (zoom >= 2.5f && b.name.isNotBlank()) drawContext.canvas.nativeCanvas.drawText(b.name, c.x, c.y + 4.dp.toPx(), paint)
         }
-        route?.nodes?.zipWithNext()?.forEach { (a, b) -> drawLine(if (route.origin == RouteOrigin.SHARED) Color(0xFF16834A) else Color(0xFF2166F3), point(a.position), point(b.position), 4.dp.toPx(), StrokeCap.Round) }
+        route?.nodes?.zipWithNext()?.forEachIndexed { index,(a,b) ->
+            drawLine(if (route.origin == RouteOrigin.SHARED) Color(0xFF16834A) else Color(0xFF2166F3), point(a.position), point(b.position), 4.dp.toPx(), StrokeCap.Round,
+                pathEffect=if(index==0 && route.hasUnmappedApproach()) PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(),6.dp.toPx())) else null)
+        }
         campus.destinations.forEach { drawCircle(Color(0xFF999999), 2.dp.toPx(), point(campus.byId.getValue(it.nodeId).position)) }
         campus.destinations.firstOrNull { it.id == selected }?.let {
             val destination = point(campus.byId.getValue(it.nodeId).position)
             drawCircle(Color(0xFF303030), 11.dp.toPx(), destination)
             drawCircle(Color.White, 4.dp.toPx(), destination)
+        }
+        // A shared route shows where it begins and where it ends: a green ring at its start, a green dot at its end.
+        // The end of a coordinate route is where arrival is announced, and may lie a little off the destination.
+        if (route != null && route.origin == RouteOrigin.SHARED && route.nodes.size >= 2) {
+            val green = Color(0xFF16834A)
+            val start = point(route.nodes.first().position); val end = point(route.nodes.last().position)
+            drawCircle(Color.White, 7.dp.toPx(), start)
+            drawCircle(green, 7.dp.toPx(), start, style = Stroke(3.dp.toPx()))
+            drawCircle(green, 6.dp.toPx(), end)
+            drawCircle(Color.White, 7.dp.toPx(), end, style = Stroke(2.dp.toPx()))
         }
         current?.let { position ->
             val marker = point(position)

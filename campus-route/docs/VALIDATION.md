@@ -261,3 +261,15 @@ Kotlin 파일의 기준 디렉터리는 `app/src/main/java/kr/ac/campusroute/`�
 2026-12-01 제출 완료 화면 닫기: RecordingStore.send의 서버 ACK 검증·저장 성공 반환 후 완료 알림과 onBack을 실행한다. 실패 시 창과 오류 유지. testDebugUnitTest/assembleDebug/lintDebug 및 git diff --check 통과. 실서버 신규 제출은 수행하지 않음. 푸시 없음.
 
 2026-12-01 공유 경로 내 기록 분리: 받은 경로/내가 기록한 경로 탭과 로컬 목록·검토·제출 연결. 서버 연결 설정 접기, 빈 기록 안내 추가. testDebugUnitTest/assembleDebug/lintDebug 및 git diff --check 통과. 실제 서버 추가 제출은 하지 않음. 푸시 없음.
+
+2026-12-01 서버 GPS 승인 자동 공개: 운영 api.py를 기준으로 승인과 polyline 등록을 단일 트랜잭션으로 처리. GPS 원본 순서 보존, 여러 segment 연결 금지, 경계/도착 30m 검증 실패 시 승인 롤백. 임시 DB에서 자동 공개·중복 방지·분할/경계 오류 롤백·철회 통과. 기존 S1-3 승인 기록은 도착지와 77.17m 차이로 공개 검사 실패하여 원본과 상태 유지. 운영 패치는 server/deployments에 보관.
+
+## 2026-12-02 C2 통합·카테고리·토큰 저장
+
+- C2 be181b2 변경을 현 작업 트리에 적용했다. 기존 미커밋 서버 패치와 검증 기록은 유지했다. GitHub push와 PR/병합 커밋 없음.
+- 하단 카드 156→104dp, 사용자 카테고리 생성/이름 변경/이동/삭제/필터, 서버별 암호화 토큰 저장/불러오기/삭제, 3D 시작·끝 기호, 임시 접근 점선과 직선 방향 UI 추가.
+- testDebugUnitTest/assembleDebug/lintDebug --offline 성공. JVM 287개, 실패/오류 0. lint 오류 0, 경고 17. Python 도구 테스트 8개 통과. git diff --check 통과.
+- 카테고리 삭제 시 다른 분류 유지/해당 경로 미분류 전환, 이름 변경 및 이동, 중복/빈 이름 거부 회귀 테스트 추가. AES-GCM 암호문 반복 생성의 IV 차이, 왕복 복호화, 다른 서버/키 및 변조 거부 테스트 추가. 테스트 토큰은 더미 문자열만 사용.
+- adb 연결 기기 없음. APK 생성 완료, 실기기 UI·Android Keystore 저장 후 앱 재실행·실외 보행·실제 서버 왕복은 미검증. 서버 운영 데이터는 이 작업에서 변경하지 않음.
+
+2026-12-02 위치 혼용·문구 정리: GPS/네트워크 유효 후보의 정확도+나이 점수 선택과 동률 GPS 규칙 적용. 혼용 선택·복귀·정확도·동률 테스트 추가/갱신. testDebugUnitTest/assembleDebug/lintDebug --offline 및 diff 검사 통과. 실제 실내외 위치 전환/보행 정확도는 미검증. 오래된 위치는 문구만 숨기고 회색·진행 중지는 유지. 푸시 없음.

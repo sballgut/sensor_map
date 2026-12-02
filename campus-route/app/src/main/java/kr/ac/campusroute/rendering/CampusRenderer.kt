@@ -120,6 +120,7 @@ class CampusRenderer(private val campus: Campus, private val route: Route) : GLS
         val done = if (route.origin == RouteOrigin.SHARED) floatArrayOf(.55f,.73f,.62f,1f) else floatArrayOf(.66f,.66f,.66f,1f)
         route.nodes.zipWithNext().forEachIndexed { index, (a, b) ->
             when {
+                index==0 && route.hasUnmappedApproach() -> dashedRoad(a.position,b.position,if(pose.segment>0) done else routeColor)
                 pose.arrived || index < pose.segment -> road(a.position, b.position, 1.8f, .16f, done)
                 index == pose.segment -> {
                     val matched = routePose(route, route.geometricDistance - pose.remaining).position
@@ -133,7 +134,23 @@ class CampusRenderer(private val campus: Campus, private val route: Route) : GLS
             val turn = routePose(route, route.geometricDistance - pose.remaining + pose.nextDistance).position
             box(turn.x.toFloat(), .25f, -turn.y.toFloat(), 3.5f, .15f, 3.5f, 45f, floatArrayOf(.22f,.22f,.22f,1f))
         }
-        if (showDestination) {
+        if(route.origin==RouteOrigin.SHARED && route.nodes.size>=2) {
+            val green=floatArrayOf(22f/255,131f/255,74f/255,1f)
+            fun endpoint(point: Point, ring: Boolean) {
+                fun dot(radius: Float, height: Float, color: FloatArray) {
+                    Matrix.setIdentityM(model,0)
+                    Matrix.translateM(model,0,point.x.toFloat(),height,-point.y.toFloat())
+                    Matrix.scaleM(model,0,radius,1f,radius)
+                    draw(markerDisc,96*3,color)
+                }
+                dot(3f,.43f,floatArrayOf(1f,1f,1f,1f))
+                dot(2.4f,.44f,green)
+                if(ring) dot(1.5f,.45f,floatArrayOf(1f,1f,1f,1f))
+            }
+            endpoint(route.nodes.first().position,true)
+            endpoint(route.nodes.last().position,false)
+        }
+        if (showDestination && route.origin!=RouteOrigin.SHARED) {
         val goal = route.nodes.last().position
         box(goal.x.toFloat(), 2f, -goal.y.toFloat(), .4f, 4f, .4f, 0f, floatArrayOf(.25f,.25f,.25f,1f))
         box(goal.x.toFloat() + 1.3f, 3.5f, -goal.y.toFloat(), 2.5f, 1.4f, .3f, 0f, floatArrayOf(.25f,.25f,.25f,1f))
@@ -186,6 +203,17 @@ class CampusRenderer(private val campus: Campus, private val route: Route) : GLS
         }.toFloatArray()
     )
 
+    private fun dashedRoad(a: Point,b: Point,color: FloatArray) {
+        val length=a.distance(b)
+        if(length<=0) return
+        val step=max(4.0,length/200)
+        var start=0.0
+        fun at(distance: Double)=Point(a.x+(b.x-a.x)*distance/length,a.y+(b.y-a.y)*distance/length)
+        while(start<length) {
+            road(at(start),at(min(start+step*.55,length)),1.8f,.16f,color)
+            start+=step
+        }
+    }
     private fun road(a: Point, b: Point, width: Float, height: Float, color: FloatArray) {
         val length = a.distance(b)
         if (length < .001) return

@@ -6,7 +6,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.ui.platform.LocalContext
 import kr.ac.campusroute.sharing.SharedRouteStore
-import kr.ac.campusroute.sharing.resolve
+import kr.ac.campusroute.sharing.StoredRouteStatus
 import kr.ac.campusroute.ui.shared.RouteExchangeScreen
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -18,6 +18,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kr.ac.campusroute.ui.*
+import kr.ac.campusroute.routing.hasUnmappedApproach
+import kr.ac.campusroute.ui.shared.SharedStartDirection
 import kotlin.math.ceil
 
 /** Route geometry is calculated before guidance; preview never advances the user. */
@@ -25,20 +27,22 @@ import kotlin.math.ceil
 fun RoutePreviewScreen(model: CampusViewModel, state: CampusState, location: DeviceLocationBinding) {
     val context=LocalContext.current
     val store=remember(context,model.campus) { SharedRouteStore(context,model.campus) }
-    var routes by remember { mutableStateOf(store.read()) }
+    var routes by remember { mutableStateOf(store.entries()) }
     var selectedId by remember(state.destination) { mutableStateOf<String?>(null) }
     var exchange by remember { mutableStateOf(false) }
     var show3d by remember { mutableStateOf(false) }
-    val selected=routes.firstOrNull { it.id==selectedId && it.destinationId==state.destination && it.id !in store.withdrawn() }
-    val displayedRoute=remember(selected,state.route) { selected?.resolve(model.campus) ?: state.route }
+    // Withdrawn and unusable routes are not offered here; the shared-routes tab lists them with the reason.
+    val offered=routes.filter { it.status==StoredRouteStatus.USABLE && it.route!=null && it.shared?.destinationId==state.destination }
+    val selected=offered.firstOrNull { it.key==selectedId }
+    val displayedRoute=selected?.route ?: state.route
     val accent=if(selected==null) Color(0xFF2166F3) else Color(0xFF16834A)
     if(exchange) {
-        RouteExchangeScreen(model,state,onBack={exchange=false;routes=store.read()},onSaved={
-            routes=store.read();selectedId=it;exchange=false
+        RouteExchangeScreen(model,state,onBack={exchange=false;routes=store.entries()},onSaved={
+            routes=store.entries();selectedId=it;exchange=false
         })
         return
     }
-    val destination=model.campus.destinations.firstOrNull { it.id==(selected?.destinationId ?: state.destination) }?.name ?: "목적지"
+    val destination=model.campus.destinations.firstOrNull { it.id==(selected?.shared?.destinationId ?: state.destination) }?.name ?: "목적지"
     var mapKey by remember { mutableIntStateOf(0) }
     var fullRoute by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
@@ -58,7 +62,7 @@ fun RoutePreviewScreen(model: CampusViewModel, state: CampusState, location: Dev
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             key(displayedRoute,mapKey) {
-                CampusMapPanel(model.campus,displayedRoute,selected?.destinationId ?: state.destination,location.state,Modifier.fillMaxSize(),
+                CampusMapPanel(model.campus,displayedRoute,selected?.shared?.destinationId ?: state.destination,location.state,Modifier.fillMaxSize(),
                     onDestinationSelected={},onRequestLocation=location.requestPermission,onOpenLocationSettings=location.openSettings,
                     permissionDenied=location.denied,headingDegrees=location.headingDegrees,initiallyFollowing=!fullRoute,initially3d=show3d,on3dChanged={show3d=it})
             }
@@ -66,20 +70,20 @@ fun RoutePreviewScreen(model: CampusViewModel, state: CampusState, location: Dev
 
         }
         Surface(color=Color.White,shadowElevation=8.dp) {
-            Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                 LazyRow(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                     item {
                         PreviewRouteCard("알고리즘 탐색 경로",state.route?.totalDistance,selected==null,Color(0xFF2166F3)) {
                             selectedId=null;model.clearMessage()
                         }
                     }
-                    items(routes.filter { it.destinationId==state.destination && it.id !in store.withdrawn() },key={it.id}) { shared ->
-                        PreviewRouteCard(shared.title,shared.resolve(model.campus).geometricDistance,selected?.id==shared.id,Color(0xFF16834A)) {
-                            selectedId=shared.id;model.clearMessage()
+                    items(offered,key={it.key}) { stored ->
+                        PreviewRouteCard(stored.title,stored.route?.geometricDistance,selected?.key==stored.key,Color(0xFF16834A)) {
+                            selectedId=stored.key;model.clearMessage()
                         }
                     }
                     item {
-                        OutlinedCard(onClick={exchange=true},modifier=Modifier.width(180.dp).heightIn(min=118.dp),shape=RoundedCornerShape(18.dp)) {
+                        OutlinedCard(onClick={exchange=true},modifier=Modifier.width(170.dp).height(104.dp),shape=RoundedCornerShape(18.dp)) {
                             Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                                 Text("공유 경로 받기",color=Color(0xFF16834A),fontWeight=FontWeight.Bold)
                                 Text("서버에서 경로 추가",style=MaterialTheme.typography.bodySmall)
@@ -87,12 +91,15 @@ fun RoutePreviewScreen(model: CampusViewModel, state: CampusState, location: Dev
                         }
                     }
                 }
+                if(displayedRoute?.hasUnmappedApproach()==true) Text("점선은 보행로까지의 직선 방향입니다. 실제 통로를 확인해 주세요.",style=MaterialTheme.typography.bodySmall)
+                SharedStartDirection(state,location.headingDegrees)
                 state.message?.let { Text(it,style=MaterialTheme.typography.bodySmall) }
                 Button(onClick={
-                    if(selected==null) model.start() else model.startShared(selected)
+                    val shared=selected?.shared
+                    if(shared==null) model.start() else model.startShared(shared)
                 },enabled=!state.planning,
-                    modifier=Modifier.fillMaxWidth().heightIn(min=52.dp),shape=RoundedCornerShape(14.dp),
-                    colors=ButtonDefaults.buttonColors(containerColor=accent)) { Text(if(selected==null) "안내 시작" else "공유 경로 안내 시작") }
+                    modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),shape=RoundedCornerShape(14.dp),
+                    colors=ButtonDefaults.buttonColors(containerColor=accent)) { Text(if(selected==null) "안내 시작" else if(selected.shared?.polyline?.isNotEmpty()==true) "샛길 따라가기" else "공유 경로 안내 시작") }
                 if(!state.planning && state.route==null) TextButton(onClick=model::requestStart,modifier=Modifier.fillMaxWidth()) { Text("현재 위치로 다시 찾기") }
             }
         }
@@ -101,11 +108,11 @@ fun RoutePreviewScreen(model: CampusViewModel, state: CampusState, location: Dev
 
 @Composable
 private fun PreviewRouteCard(title: String, metres: Double?, selected: Boolean, accent: Color, onClick: () -> Unit) {
-    OutlinedCard(onClick=onClick,modifier=Modifier.width(220.dp).heightIn(min=156.dp),
+    OutlinedCard(onClick=onClick,modifier=Modifier.width(198.dp).height(104.dp),
         shape=RoundedCornerShape(24.dp),border=BorderStroke(if(selected) 2.dp else 1.dp,if(selected) accent else Color(0xFFE1E3E6)),
         colors=CardDefaults.outlinedCardColors(containerColor=Color.White)) {
-        Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
-            Text(title,color=if(selected) accent else Color.DarkGray,fontWeight=FontWeight.Bold,maxLines=2,overflow=TextOverflow.Ellipsis)
+        Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+            Text(title,color=if(selected) accent else Color.DarkGray,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
             Text(metres?.let { "약 ${ceil(it/70).toInt().coerceAtLeast(1)}분" } ?: "경로 없음",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
             metres?.let { Text("${ceil(it).toInt()}m${if(selected) " · 선택됨" else ""}",style=MaterialTheme.typography.bodySmall) }
         }
