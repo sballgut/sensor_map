@@ -1,6 +1,6 @@
 # C-2 인계 문서 (공유 경로)
 
-작업 브랜치 `work/c2-shared-route`. `feature-main_app`(04afb55)에서 시작해 `work/c1-direct-start`(de278ac)를 합친 뒤, 이미 있던 공유 경로 구현을 규칙과 대조해 고쳤다. 원격에는 올리지 않았다. `feature-main_app`으로 합치는 일(PR)은 사람이 한다.
+작업 브랜치 `work/c2-shared-route`. `feature-main_app`(04afb55)에서 시작해 `work/c1-direct-start`(de278ac)를 합친 뒤, 이미 있던 공유 경로 구현을 규칙과 대조해 고쳤다. `feature-main_app`으로 합치는 일(PR)은 사람이 한다.
 
 | 커밋 | 내용 |
 |---|---|
