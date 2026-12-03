@@ -18,6 +18,16 @@
 <label>지점 ID 배열 또는 [위도, 경도] 배열 (JSON) <textarea id="geometry"></textarea></label>
 <label>통행 조건 (선택) <input id="routeNote" maxlength="2000"></label>
 <button id="createRoute">공유 경로 생성</button><p id="routeResult" role="status"></p></section>
+<section aria-labelledby="windowTitle">
+  <h2 id="windowTitle">BLE 수신 창</h2>
+  <button id="windowLatest">최근 수신 창 조회</button>
+  <button id="windowOlder" disabled>이전 수신 창</button>
+  <p id="windowStatus" role="status">관리자 토큰을 입력하고 조회하세요.</p>
+  <div style="overflow-x:auto"><table>
+    <thead><tr><th>서버 수신 시각</th><th>측정 시작</th><th>측정 종료</th><th>세션 ID</th><th>패킷 수</th><th>센서별 패킷 수</th><th>중단 사유</th></tr></thead>
+    <tbody id="windowRows"></tbody>
+  </table></div>
+</section>
 <script>
 let selected=null;const el=id=>document.getElementById(id);
 async function request(path,body){const r=await fetch(path,{method:body?'POST':'GET',headers:{'Authorization':'Bearer '+el('token').value,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});const value=await r.json();if(!r.ok)throw Error(value.error||r.status);return value}
@@ -85,4 +95,51 @@ el('createRoute').onclick = async () => {
 };
 el('publish').onclick=()=>act(async()=>{const data=await request('/v1/admin/releases',{version:el('version').value,compatibility:1,source_dir:el('source').value,candidate_ids:el('candidates').value.split(',').map(s=>s.trim()).filter(Boolean)});el('release').textContent=JSON.stringify(data,null,2);await list()});
 el('rollback').onclick=()=>act(async()=>{const data=await request('/v1/admin/releases/rollback',{version:el('rollbackVersion').value,reason:el('rollbackReason').value});el('release').textContent=JSON.stringify(data,null,2)});
+{
+    const latest = el('windowLatest'), older = el('windowOlder');
+    const status = el('windowStatus'), rows = el('windowRows');
+    let next = null, shown = 0;
+
+    async function loadWindows(cursor) {
+        latest.disabled = older.disabled = true;
+        status.textContent = '수신 창 조회 중…';
+        try {
+            const suffix = cursor === null ? '' : '/before/' + encodeURIComponent(cursor);
+            const page = await request('/v1/admin/scan-windows' + suffix);
+            const fragment = document.createDocumentFragment();
+            for (const {received_ms, window: sample} of page.rows) {
+                const counts = Object.entries(sample.sensor_counts || {})
+                    .map(([sensor, count]) => sensor + ' (' + count + ')').join(', ');
+                const row = document.createElement('tr');
+                for (const value of [time(received_ms), time(sample.start_utc_ms), time(sample.end_utc_ms),
+                        sample.session_id, sample.packet_count, counts || '—',
+                        sample.interruption === 'none' ? '없음' : sample.interruption]) {
+                    row.insertCell().textContent = value ?? '—';
+                }
+                fragment.append(row);
+            }
+            rows.replaceChildren(fragment);
+            if (cursor === null) shown = 0;
+            const first = shown + 1;
+            shown += page.rows.length;
+            next = page.next;
+            status.textContent = page.rows.length
+                ? '전체 ' + page.total + '건 · ' + first + '–' + shown + '번째 수신 창'
+                : '표시할 수신 창이 없습니다.';
+        } catch (error) {
+            if (error.message === 'unauthorized' || cursor === null) {
+                rows.replaceChildren();
+                next = null;
+                shown = 0;
+            }
+            status.textContent = '조회 실패 · ' + (error.message === 'unauthorized'
+                ? '관리자 토큰을 확인하세요.' : error.message);
+        } finally {
+            latest.disabled = false;
+            older.disabled = next === null;
+        }
+    }
+    latest.onclick = () => loadWindows(null);
+    older.onclick = () => loadWindows(next);
+}
 </script></html>
