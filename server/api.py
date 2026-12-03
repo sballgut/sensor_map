@@ -358,6 +358,36 @@ class Store:
             response = {key: route[key] for key in ("route_id","kind","start_label","start","end","length_m")}
             return dict(response, candidate_id=cid, status="active", created=prior is None)
 
+    def admin_routes(self):
+        with self.lock:
+            rows = self.db.execute("""
+                SELECT route_id, candidate_id, status, created_ms, updated_ms, last_reason,
+                       json_extract(detail, '$.title') AS title, json_extract(detail, '$.kind') AS kind,
+                       json_extract(detail, '$.destination_id') AS destination_id,
+                       json_extract(detail, '$.map_version') AS map_version,
+                       json_extract(detail, '$.start_label') AS start_label,
+                       json_extract(detail, '$.length_m') AS length_m
+                FROM routes ORDER BY created_ms DESC, rowid DESC
+            """)
+            return {"routes": [dict(row) for row in rows]}
+
+    def withdraw_route(self, rid, body):
+        if not isinstance(body, dict) or body.get("status") != "withdrawn":
+            raise ApiError(400, "status must be withdrawn")
+        try:
+            reason = text(body.get("reason"), "reason", 2000)
+        except ValueError as exc:
+            raise ApiError(400, str(exc)) from exc
+        with self.lock, self.db:
+            changed = self.db.execute(
+                "UPDATE routes SET status='withdrawn', last_reason=?, updated_ms=? "
+                "WHERE route_id=? AND status IN ('active','needs_review')", (reason, now(), rid))
+            if not changed.rowcount:
+                if self.db.execute("SELECT 1 FROM routes WHERE route_id=?", (rid,)).fetchone() is None:
+                    raise ApiError(404, "route not found")
+                raise ApiError(409, "route already withdrawn")
+        return {"route_id": rid, "status": "withdrawn"}
+
     def route_list(self):
         with self.lock:
             release = self.db.execute("SELECT value FROM settings WHERE key='current_release'").fetchone()
@@ -518,6 +548,10 @@ class Application:
                     return self.store.create_route(body or {})
                 except ValueError as exc:
                     raise ApiError(400, str(exc)) from exc
+            if method == "GET" and path == "/v1/admin/routes":
+                return self.store.admin_routes()
+            if method == "POST" and path.startswith("/v1/admin/routes/"):
+                return self.store.withdraw_route(path.removeprefix("/v1/admin/routes/"), body)
             if path.startswith("/v1/admin/candidates/"):
                 cid = path.removeprefix("/v1/admin/candidates/")
                 if method == "GET":

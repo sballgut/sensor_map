@@ -7,7 +7,7 @@
 <p id="obsStatus" role="status">관리자 토큰을 입력하고 조회하세요.</p>
 <div style="overflow-x:auto"><table><thead><tr><th>서버 수신 시각</th><th>앱 수집 시각</th><th>센서</th><th>기준 지점</th><th>RSSI (dBm)</th><th>온도 (°C)</th><th>습도 (%)</th><th>AQI</th><th>TVOC</th><th>CO₂</th></tr></thead><tbody id="records"></tbody></table></div></section>
 <section><h2>후보 검토와 버전 배포</h2><h3>후보 목록</h3><div id="list"></div><h2>선택 후보의 근거·사진 참조·검토 이력</h2><pre id="detail">후보를 선택하세요.</pre><label>검토 사유 <textarea id="reason" rows="2"></textarea></label><div class="row" id="actions"></div></section>
-<section><h2>준비된 패키지 배포</h2><p>B·C가 제공한 map.json, graph.json, destinations.json, model.json 네 파일이 서버 PC의 폴더에 있어야 합니다. JSON 문법과 해시를 검사하며, 실제 보행 가능 여부·모델 품질은 검토자가 확인해야 합니다.</p><label>버전 <input id="version" placeholder="2026-11-24-v1"></label><label>서버 PC의 원본 폴더 <input id="source" size="60"></label><label>승인 후보 ID (쉼표로 구분, 후보 없는 최초 패키지는 빈칸) <input id="candidates" size="60"></label><button id="publish">새 버전 발행</button><h2>이전 버전 복구</h2><label>복구할 버전 <input id="rollbackVersion"></label><label>사유 <input id="rollbackReason" size="60"></label><button id="rollback">기존 버전으로 복구</button><pre id="release"></pre><p>이미 발행된 후보의 철회는 검토 상태만 바꿉니다. 실제 경로에서 제거하려면 수정 패키지를 발행하거나 적절한 이전 버전으로 복구해야 합니다.</p></section>
+<section><h2>준비된 패키지 배포</h2><p>B·C가 제공한 map.json, graph.json, destinations.json, model.json 네 파일이 서버 PC의 폴더에 있어야 합니다. JSON 문법과 해시를 검사하며, 실제 보행 가능 여부·모델 품질은 검토자가 확인해야 합니다.</p><label>버전 <input id="version" placeholder="2026-11-24-v1"></label><label>서버 PC의 원본 폴더 <input id="source" size="60"></label><label>승인 후보 ID (쉼표로 구분, 후보 없는 최초 패키지는 빈칸) <input id="candidates" size="60"></label><button id="publish">새 버전 발행</button><h2>이전 버전 복구</h2><label>복구할 버전 <input id="rollbackVersion"></label><label>사유 <input id="rollbackReason" size="60"></label><button id="rollback">기존 버전으로 복구</button><pre id="release"></pre><p>제출을 철회하면 해당 제출에서 만든 공유 경로도 함께 철회됩니다.</p></section>
 <section><h2>선택한 제출로 공유 경로 생성</h2>
 <p>후보 목록에서 승인된 제출을 선택하고 현장에서 확인한 보행 구간을 순서대로 입력하세요.</p>
 <label>경로 이름 (생략 시 제출값) <input id="routeTitle" maxlength="100"></label>
@@ -18,6 +18,13 @@
 <label>지점 ID 배열 또는 [위도, 경도] 배열 (JSON) <textarea id="geometry"></textarea></label>
 <label>통행 조건 (선택) <input id="routeNote" maxlength="2000"></label>
 <button id="createRoute">공유 경로 생성</button><p id="routeResult" role="status"></p></section>
+<section aria-labelledby="routesTitle"><h2 id="routesTitle">공유 경로 관리</h2>
+<button id="loadRoutes">경로 목록 조회</button>
+<label>공유 경로 <select id="managedRoute" style="max-width:100%"></select></label>
+<pre id="managedDetail"></pre>
+<label>철회 사유 <textarea id="withdrawReason" maxlength="2000" rows="2"></textarea></label>
+<button id="withdrawRoute" disabled>선택한 경로 철회</button>
+<p id="manageStatus" role="status"></p></section>
 <section aria-labelledby="windowTitle">
   <h2 id="windowTitle">BLE 수신 창</h2>
   <button id="windowLatest">최근 수신 창 조회</button>
@@ -95,6 +102,59 @@ el('createRoute').onclick = async () => {
 };
 el('publish').onclick=()=>act(async()=>{const data=await request('/v1/admin/releases',{version:el('version').value,compatibility:1,source_dir:el('source').value,candidate_ids:el('candidates').value.split(',').map(s=>s.trim()).filter(Boolean)});el('release').textContent=JSON.stringify(data,null,2);await list()});
 el('rollback').onclick=()=>act(async()=>{const data=await request('/v1/admin/releases/rollback',{version:el('rollbackVersion').value,reason:el('rollbackReason').value});el('release').textContent=JSON.stringify(data,null,2)});
+{
+    const selector = el('managedRoute'), load = el('loadRoutes'), withdraw = el('withdrawRoute');
+    const reason = el('withdrawReason'), feedback = el('manageStatus');
+    const states = {active:'공개 중', needs_review:'재확인 필요', withdrawn:'철회됨'};
+    let routes = [];
+    function displayRoute() {
+        const route = routes[selector.selectedIndex];
+        el('managedDetail').textContent = route ? [
+            '경로 ID  ' + route.route_id, '제출 ID  ' + route.candidate_id,
+            '출발  ' + route.start_label, '목적지  ' + route.destination_id,
+            '거리  ' + route.length_m + ' m', '마지막 변경  ' + time(route.updated_ms),
+            '최근 사유  ' + (route.last_reason || '—')
+        ].join('\n') : '';
+        withdraw.disabled = !route || route.status === 'withdrawn';
+    }
+    async function refresh(id) {
+        routes = [];
+        selector.replaceChildren();
+        displayRoute();
+        const data = await request('/v1/admin/routes');
+        routes = data.routes;
+        for (const route of routes) {
+            selector.add(new Option(states[route.status] + ' · ' + route.title + ' · ' + route.route_id, route.route_id));
+        }
+        if (id && routes.some(route => route.route_id === id)) selector.value = id;
+        displayRoute();
+    }
+    selector.onchange = () => { reason.value = ''; displayRoute(); };
+    load.onclick = async () => {
+        load.disabled = true;
+        reason.value = '';
+        try {
+            await refresh(selector.value);
+            feedback.textContent = '공유 경로 ' + routes.length + '건';
+        } catch (error) { feedback.textContent = '조회 실패 · ' + error.message; }
+        finally { load.disabled = false; }
+    };
+    withdraw.onclick = async () => {
+        const route = routes[selector.selectedIndex];
+        const message = reason.value.trim();
+        if (!message) { feedback.textContent = '철회 사유를 입력하세요.'; reason.focus(); return; }
+        if (!confirm(route.title + ' 경로를 철회할까요?')) return;
+        load.disabled = selector.disabled = withdraw.disabled = true;
+        try {
+            await request('/v1/admin/routes/' + encodeURIComponent(route.route_id), {status:'withdrawn', reason:message});
+            reason.value = '';
+            feedback.textContent = '경로를 철회했습니다.';
+            try { await refresh(route.route_id); }
+            catch (error) { feedback.textContent += ' 목록을 다시 조회하세요. ' + error.message; }
+        } catch (error) { feedback.textContent = '철회 결과를 확인하려면 목록을 다시 조회하세요. ' + error.message; }
+        finally { load.disabled = selector.disabled = false; }
+    };
+}
 {
     const latest = el('windowLatest'), older = el('windowOlder');
     const status = el('windowStatus'), rows = el('windowRows');

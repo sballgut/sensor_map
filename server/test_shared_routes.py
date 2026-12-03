@@ -49,6 +49,50 @@ class SharedRouteTests(unittest.TestCase):
     def get(self, path="/v1/routes"):
         return self.api.route("GET", path, "Bearer app")
 
+    def test_manager_lists_and_withdraws_active_and_invalidated_routes(self):
+        path = "/v1/admin/routes"
+        def manage(method="GET", suffix="", body=None):
+            return self.api.route(method, path + suffix, "Bearer admin", body)
+
+        self.assertEqual({"routes": []}, manage())
+        self.publish("v1")
+        cid = self.candidate()
+        base = dict(kind="graph", map_version="v1", start_label="gate")
+        first = self.create(dict(base, candidate_id=cid, node_ids=["a","b","c"]))["route_id"]
+        second = self.create(dict(base, candidate_id=self.candidate(), node_ids=["a","c"]))["route_id"]
+        self.edges.pop(0)
+        self.publish("v2")
+        rows = manage()["routes"]
+        self.assertEqual([second, first], [row["route_id"] for row in rows])
+        self.assertEqual(["active","needs_review"], [row["status"] for row in rows])
+        self.assertIn("a -> b", rows[1]["last_reason"])
+        self.assertEqual(set(rows[0]), set("route_id candidate_id title kind status destination_id map_version "
+                                           "start_label length_m created_ms updated_ms last_reason".split()))
+        body = dict(status="withdrawn", reason="공사")
+        for method, suffix, token, data, code in [
+                ("GET", "", "Bearer app", None, 401),
+                ("POST", "/"+first, "Bearer app", body, 401),
+                ("POST", "/missing", "Bearer admin", body, 404),
+                ("POST", "/"+second, "Bearer admin", dict(body, status="active"), 400),
+                ("POST", "/"+second, "Bearer admin", dict(body, reason="  "), 400),
+                ("POST", "/"+second, "Bearer admin", dict(body, reason="x"*2001), 400)]:
+            with self.assertRaises(ApiError) as error:
+                self.api.route(method, path+suffix, token, data)
+            self.assertEqual(code, error.exception.status)
+        for rid in (first, second):
+            self.assertEqual(dict(status="withdrawn", route_id=rid), manage("POST", "/"+rid, body))
+            with self.assertRaises(ApiError) as error:
+                manage("POST", "/"+rid, dict(body, reason="another reason"))
+            self.assertEqual(409, error.exception.status)
+            with self.assertRaises(ApiError) as error:
+                self.get("/v1/routes/"+rid)
+            self.assertEqual(404, error.exception.status)
+        self.assertEqual("approved", self.store.detail(cid)["status"])
+        self.assertEqual([], self.get()["routes"])
+        self.assertCountEqual([first, second], self.get()["withdrawn_route_ids"])
+        for row in manage()["routes"]:
+            self.assertEqual(("withdrawn", "공사"), (row["status"], row["last_reason"]))
+
     def test_graph_lifecycle(self):
         cid = self.candidate()
         body = dict(candidate_id=cid, kind="graph", map_version="v1", node_ids=["a","b","c"], start_label="gate")
