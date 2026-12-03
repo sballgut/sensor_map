@@ -88,6 +88,12 @@ python api.py --host 127.0.0.1 --port 8080 --data data
 - 폰은 창 끝 시각 기준 30초 이내, 정확도 100m 이내인 최근 위치에 `gps_age_ms`를 붙입니다. 위치가 없으면 GPS 값은 null입니다. 이 기준은 자료 보관용입니다. 수신 구역의 최소 표본 수와 공간 단위는 팀 합의 후 적용합니다.
 - 한 묶음은 1~200개입니다. 응답의 `results`에는 `window_id`와 `stored`, `duplicate`, `error` 중 하나가 담깁니다. 앱은 자신이 보낸 창의 저장·중복 응답만 완료로 표시합니다. 서버 버전이 낮아 404가 돌아와도 폰의 대기열과 수신 창 CSV는 유지됩니다.
 
+### 관리자 수신 창 조회 (API-18)
+
+`GET /v1/admin/scan-windows`에 `Authorization: Bearer ADMIN_TOKEN` 헤더를 보내면 최근 저장한 수신 창부터 최대 50건을 조회합니다. 응답의 `total`은 전체 저장 건수이며, 각 행에는 서버 수신 시각 `received_ms`와 API-16에 저장된 원본 `window`가 들어갑니다. 패킷이 0개인 창도 포함합니다.
+
+`next`가 문자열이면 `GET /v1/admin/scan-windows/before/{next}`로 다음 쪽을 조회합니다. 마지막 쪽에서는 `next`가 `null`입니다. 관리자 인증에 실패하면 401, 잘못된 커서에는 400을 반환합니다.
+
 ### 후보 제출
 
 `POST /v1/candidates`, APP_TOKEN 필요.

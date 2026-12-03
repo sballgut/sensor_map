@@ -247,18 +247,24 @@ class Store:
             return {"candidate_id": cid, "status": "submitted"}
 
     def observation_page(self, before=None):
+        return self._sample_page("observations", "record", before)
+
+    def scan_window_page(self, before=None):
+        return self._sample_page("scan_windows", "window", before)
+
+    def _sample_page(self, table, field, before):
         where, args = "", ()
         if before is not None:
             if not before.isascii() or not before.isdigit() or len(before) > 19 or int(before) > 2**63-1:
-                raise ApiError(400, "invalid observation cursor")
+                raise ApiError(400, "invalid observation cursor" if field == "record" else "invalid scan window cursor")
             where, args = "WHERE rowid < ?", (int(before),)
         with self.lock:
             rows = self.db.execute(
-                f"SELECT rowid, received_ms, payload FROM observations {where} ORDER BY rowid DESC LIMIT 51",
+                f"SELECT rowid, received_ms, payload FROM {table} {where} ORDER BY rowid DESC LIMIT 51",
                 args).fetchall()
-            total = self.db.execute("SELECT COUNT(*) FROM observations").fetchone()[0]
+            total = self.db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
         return {"total": total, "next": str(rows[49][0]) if len(rows) > 50 else None,
-                "rows": [{"received_ms": row[1], "record": json.loads(row[2])} for row in rows[:50]]}
+                "rows": [{"received_ms": row[1], field: json.loads(row[2])} for row in rows[:50]]}
 
     def list_candidates(self):
         with self.lock:
@@ -497,6 +503,10 @@ class Application:
             return self.store.current()
         if path.startswith("/v1/admin/"):
             self.authorize(token, True)
+            if method == "GET" and path == "/v1/admin/scan-windows":
+                return self.store.scan_window_page()
+            if method == "GET" and path.startswith("/v1/admin/scan-windows/before/"):
+                return self.store.scan_window_page(path.removeprefix("/v1/admin/scan-windows/before/"))
             if method == "GET" and path == "/v1/admin/observations":
                 return self.store.observation_page()
             if method == "GET" and path.startswith("/v1/admin/observations/before/"):

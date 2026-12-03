@@ -85,3 +85,35 @@ class ScanWindowTests(unittest.TestCase):
         with self.assertRaises(ApiError) as error:
             self.post("a", [])
         self.assertEqual(400, error.exception.status)
+
+    def test_admin_pages_preserve_windows_and_cursor_across_uploads(self):
+        path = "/v1/admin/scan-windows"
+        def get(suffix=""):
+            return self.app.route("GET", path + suffix, "Bearer admin-secret")
+
+        self.assertEqual({"total": 0, "next": None, "rows": []}, get())
+        samples = [window(str(i)) for i in range(51)]
+        self.post("initial", samples[:50])
+        self.assertIsNone(get()["next"])
+        self.post("one-more", samples[50:])
+        first = get()
+        self.assertEqual(51, first["total"])
+        self.assertEqual(samples[:0:-1], [row["window"] for row in first["rows"]])
+        self.assertTrue(all(isinstance(row["received_ms"], int) for row in first["rows"]))
+        self.post("during-read", [window("new")])
+        last = get("/before/" + first["next"])
+        self.assertEqual(52, last["total"])
+        self.assertEqual([samples[0]], [row["window"] for row in last["rows"]])
+        self.assertIsNone(last["next"])
+
+    def test_admin_window_pages_require_admin_and_validate_cursor(self):
+        path = "/v1/admin/scan-windows"
+        for suffix in ("", "/before/3"):
+            for token in (None, "Bearer app-secret"):
+                with self.assertRaises(ApiError) as error:
+                    self.app.route("GET", path + suffix, token)
+                self.assertEqual(401, error.exception.status)
+        for cursor in ("", "invalid", "-1", "9223372036854775808"):
+            with self.assertRaises(ApiError) as error:
+                self.app.route("GET", path + "/before/" + cursor, "Bearer admin-secret")
+            self.assertEqual(400, error.exception.status)
