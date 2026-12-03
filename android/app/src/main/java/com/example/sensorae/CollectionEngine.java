@@ -44,6 +44,7 @@ final class CollectionEngine {
     private ScanCallback scanCallback;
     private LocationListener locationListener;
     private Location latestLocation;
+    private GuidanceRecording recording;
     private HeadingTracker.HeadingState headingState;
     private PowerManager.WakeLock wakeLock;
     private boolean bluetoothReceiverRegistered;
@@ -51,7 +52,8 @@ final class CollectionEngine {
         @Override public void onReceive(Context context,Intent intent){
             int state=intent.getIntExtra(BluetoothAdapter.EXTRA_STATE,BluetoothAdapter.ERROR);
             if(running&&(state==BluetoothAdapter.STATE_TURNING_OFF||state==BluetoothAdapter.STATE_OFF)){
-                note("Bluetooth가 꺼져 수집을 중지했습니다. Bluetooth를 켠 뒤 다시 시작하세요.");stop("bluetooth_off");
+                if ("guidance".equals(activeMode)) { stopScan(); main.removeCallbacks(refreshScan); main.removeCallbacks(resumeScan); note("Bluetooth 꺼짐 · GPS 안내를 계속합니다."); }
+                else { note("Bluetooth가 꺼져 수집을 중지했습니다. Bluetooth를 켠 뒤 다시 시작하세요.");stop("bluetooth_off"); }
             }
         }
     };
@@ -84,31 +86,47 @@ final class CollectionEngine {
         bridge.setPositionSink(value->main.post(()->recordPosition(value)));
     }
 
-    void start(String requestedMode,boolean consent,String reference,double fixedCorrection) {
+    void start(String requestedMode,boolean consent,long consentAt,String reference,double fixedCorrection) {
         if(running)return; // Repeated starts must not create a second scanner or session.
         if(!Arrays.asList("guidance","collection","evaluation").contains(requestedMode))throw new IllegalArgumentException("Unknown mode");
         if(!Double.isFinite(fixedCorrection)||Math.abs(fixedCorrection)>180)throw new IllegalArgumentException("Invalid correction");
-        BluetoothManager bm=(BluetoothManager)context.getSystemService(Context.BLUETOOTH_SERVICE);
-        BluetoothAdapter adapter=bm==null?null:bm.getAdapter();
-        if(adapter==null||!adapter.isEnabled())throw new IllegalStateException("Bluetooth를 켜세요.");
-        scanner=adapter.getBluetoothLeScanner();
-        if(scanner==null)throw new IllegalStateException("BLE 스캐너를 사용할 수 없습니다.");
+        boolean guidance = "guidance".equals(requestedMode);
+        scanner=null;
+        if (GuidanceRecording.allowsBle(requestedMode,consent)) {
+            try {
+                BluetoothManager bm=context.getSystemService(BluetoothManager.class);
+                BluetoothAdapter adapter=bm==null?null:bm.getAdapter();
+                if(adapter!=null&&adapter.isEnabled())scanner=adapter.getBluetoothLeScanner();
+            } catch (SecurityException denied) { if (!guidance) throw denied; }
+            if(scanner==null&&!guidance)throw new IllegalStateException("Bluetooth와 주변 기기 권한을 확인하세요.");
+        }
         activeMode=requestedMode;sessionConsent=consent;referencePoint=reference;correction=fixedCorrection;
-        sessionId=UUID.randomUUID().toString();prefs.edit().putString("last_session",sessionId).apply();
+        if (guidance && consent && consentAt<=0) throw new IllegalArgumentException("이번 세션의 기록 동의를 확인하세요.");
+        recording=guidance && consent ? new GuidanceRecording(consentAt, SystemClock.elapsedRealtimeNanos()) : null;
+        sessionId=UUID.randomUUID().toString();
         received=0;gpsRequests=0;lastReceivedNs=0;perSensor.clear();latestLocation=null;headingState=null;
         running=true;long current=++generation;
         inference.execute(()->{if(running&&current==generation)bridge.clear();});
         try {
+            if(scanner!=null) {
             IntentFilter filter=new IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED);
             if(Build.VERSION.SDK_INT>=33)context.registerReceiver(bluetoothState,filter,Context.RECEIVER_EXPORTED);
             else context.registerReceiver(bluetoothState,filter);
             bluetoothReceiverRegistered=true;
+            }
             PowerManager power=(PowerManager)context.getSystemService(Context.POWER_SERVICE);
             wakeLock=power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"SensorAE:collection");
             wakeLock.setReferenceCounted(false);wakeLock.acquire();
-            if(activeMode.equals("guidance"))releases.pinForGuidance();else requestGps();
+            if(guidance)releases.pinForGuidance();
+            prefs.edit().putString("last_session",guidance&&!consent?null:sessionId)
+                .putString("gps_session",recording==null?null:sessionId)
+                .putString("recorded_bundle",recording==null?null:releases.currentVersion()).apply();
+            requestGps();
             heading.start(correction);
-            startScan();
+            if(scanner!=null) {
+                try { startScan(); main.postDelayed(refreshScan,240_000); }
+                catch(RuntimeException e){ if(!guidance)throw e; stopScan(); note("BLE 사용 불가 · GPS 안내를 계속합니다."); }
+            }
             if (!activeMode.equals("guidance")) {
                 windows = new ScanWindowRecorder(sessionId, deviceId, activeMode, SystemClock.elapsedRealtimeNanos(),
                         System.currentTimeMillis(), window -> io.execute(() -> {
@@ -117,8 +135,7 @@ final class CollectionEngine {
                         }));
                 main.postDelayed(windowTick, 10_000);
             }
-            main.postDelayed(refreshScan,240_000);
-            main.post(uploadTick);
+            if(!guidance || consent)main.post(uploadTick);
             note("백그라운드 수집 시작 · "+activeMode+" · "+sessionId);
         } catch(RuntimeException error) { stop();throw error; }
     }
@@ -127,7 +144,7 @@ final class CollectionEngine {
         scanCallback=new ScanCallback(){
             public void onScanResult(int type,ScanResult result){if(scanCallback==this)receive(current,result);}
             public void onBatchScanResults(List<ScanResult> results){if(scanCallback==this)for(ScanResult result:results)receive(current,result);}
-            public void onScanFailed(int code){if(scanCallback!=this||current!=generation)return;note("BLE 수집 실패 코드 "+code+" · 앱에서 다시 시작하세요.");stop();}
+            public void onScanFailed(int code){if(scanCallback!=this||current!=generation)return;note("BLE 수집 실패 코드 "+code);if(!"guidance".equals(activeMode))stop();}
         };
         scanner.startScan(Collections.singletonList(new ScanFilter.Builder().setServiceData(ENV_UUID,new byte[0]).build()),
                 new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).setReportDelay(0).build(),scanCallback);
@@ -145,7 +162,7 @@ final class CollectionEngine {
     private final Runnable resumeScan=new Runnable(){public void run(){
         if(!running)return;
         try{startScan();if(windows!=null)windows.setPause(SystemClock.elapsedRealtimeNanos(),null);main.postDelayed(refreshScan,240_000);}
-        catch(RuntimeException error){note("BLE 재시작 실패 · "+safe(error));stop(error instanceof SecurityException?"permission_denied":"service_stopped");}
+        catch(RuntimeException error){note("BLE 재시작 실패 · "+safe(error));if(!"guidance".equals(activeMode))stop(error instanceof SecurityException?"permission_denied":"service_stopped");}
     }};
     private final Runnable windowTick = new Runnable() {
         public void run() {
@@ -161,9 +178,14 @@ final class CollectionEngine {
     }};
 
     private void requestGps(){
-        if(activeMode.equals("guidance")||locations==null)return;
+        if(locations==null)return;
         locationListener=new LocationListener(){public void onLocationChanged(Location l){
-            if(!running || this!=locationListener || activeMode.equals("guidance"))return;
+            if(!running || this!=locationListener)return;
+            if(recording!=null && l.hasAccuracy()){
+                com.google.gson.JsonObject point=recording.point(sessionId,l.getProvider(),l.getTime(),
+                    l.getElapsedRealtimeNanos(),l.getLatitude(),l.getLongitude(),l.getAccuracy());
+                if(point!=null)appendPosition(point.toString());
+            }
             latestLocation=new Location(l);
             if(windows!=null && l.hasAccuracy())windows.fix(SystemClock.elapsedRealtimeNanos(),l.getElapsedRealtimeNanos(),
                     l.getLatitude(),l.getLongitude(),l.getAccuracy(),l.getProvider());
@@ -171,7 +193,7 @@ final class CollectionEngine {
         for(String provider:new String[]{LocationManager.GPS_PROVIDER,LocationManager.NETWORK_PROVIDER})try{if(locations.isProviderEnabled(provider)){gpsRequests++;locations.requestLocationUpdates(provider,2000,0,locationListener,Looper.getMainLooper());}}catch(SecurityException|IllegalArgumentException ex){note("GPS 라벨 요청 실패 · "+safe(ex));}
     }
     private void receive(long current,ScanResult result){
-        if(!running||current!=generation||result==null)return;
+        if(!running||current!=generation||result==null||!GuidanceRecording.allowsBle(activeMode,sessionConsent))return;
         ScanRecord record=result.getScanRecord();if(record==null)return;
         byte[] raw=record.getServiceData(ENV_UUID);if(raw==null)return;
         Observation o=new Observation();o.record_id=UUID.randomUUID().toString();o.session_id=sessionId;o.device_id=deviceId;
@@ -180,7 +202,7 @@ final class CollectionEngine {
         try{o.mac=result.getDevice().getAddress();}catch(SecurityException ex){o.mac="";}
         o.rssi=result.getRssi();PacketParser.parse(o.advertised_name,raw).applyTo(o);
         if(windows!=null)windows.packet(o.elapsed_ns,o.sensor_id);
-        if(!activeMode.equals("guidance")&&latestLocation!=null){long age=(SystemClock.elapsedRealtimeNanos()-latestLocation.getElapsedRealtimeNanos())/1_000_000;
+        if(latestLocation!=null){long age=(SystemClock.elapsedRealtimeNanos()-latestLocation.getElapsedRealtimeNanos())/1_000_000;
             if(age>=0&&age<=30_000&&latestLocation.hasAccuracy()&&latestLocation.getAccuracy()<=100){o.gps_lat=latestLocation.getLatitude();o.gps_lon=latestLocation.getLongitude();o.gps_accuracy=(double)latestLocation.getAccuracy();o.gps_age_ms=age;o.gps_provider=latestLocation.getProvider();}}
         if(headingState!=null && o.elapsed_ns-headingState.elapsedNs<=2_000_000_000L){o.heading_deg=headingState.degrees;o.heading_accuracy=headingState.accuracy;o.heading_source=headingState.source;o.fixed_declination_deg=headingState.fixedDeclination;}
         received++;lastReceivedNs=o.elapsed_ns;lastParse=o.parse_status;
@@ -203,7 +225,7 @@ final class CollectionEngine {
         stopScan();
         if(bluetoothReceiverRegistered){context.unregisterReceiver(bluetoothState);bluetoothReceiverRegistered=false;}
         if(locations!=null&&locationListener!=null)try{locations.removeUpdates(locationListener);}catch(SecurityException ignored){}
-        locationListener=null;latestLocation=null;heading.stop();releases.unpin();
+        locationListener=null;latestLocation=null;recording=null;heading.stop();releases.unpin();
         if(wakeLock!=null&&wakeLock.isHeld())wakeLock.release();wakeLock=null;
         if(wasRunning){note("수집 중지 · 저장된 관측과 미전송 대기열은 유지됩니다.");if(onStopped!=null)onStopped.run();}
     }
@@ -223,7 +245,8 @@ final class CollectionEngine {
         StringBuilder s=new StringBuilder("모드: "+activeMode+" · "+(running?"백그라운드 수집 중":"중지")+"\n세션: "+(sessionId==null?"없음":sessionId)+"\n관측 "+received+"건 · GPS 요청 "+gpsRequests+"회 · "+lastParse);
         if(running&&lastReceivedNs>0)s.append("\n마지막 BLE 수신 ").append((SystemClock.elapsedRealtimeNanos()-lastReceivedNs)/1_000_000_000L).append("초 전");
         if(headingState!=null)s.append("\n휴대폰 방향: ").append(headingState.degrees==null?"불확실/미지원":String.format(Locale.US,"%.1f°",headingState.degrees)).append(" · 정확도 ").append(headingState.accuracy).append(" · ").append(headingState.source);
-        if(latestLocation!=null&&!activeMode.equals("guidance"))s.append("\nGPS ").append(latestLocation.getLatitude()).append(", ").append(latestLocation.getLongitude());
+        if(latestLocation!=null)s.append("\n현재 위치 (").append(latestLocation.getProvider()).append(") ").append(latestLocation.getLatitude()).append(", ").append(latestLocation.getLongitude());
+        if(running&&activeMode.equals("guidance"))s.append(sessionConsent?" · 이동 기록 중":" · 기록 동의 없음");
         s.append("\n").append(syncStatus).append("\n배포 버전: ").append(releases.currentVersion());
         for(Map.Entry<String,Integer> e:perSensor.entrySet())s.append("\n").append(e.getKey()).append(" · ").append(e.getValue()).append("건");
         return s.toString();
@@ -232,9 +255,12 @@ final class CollectionEngine {
     synchronized String diagnostics(){return diagnostics;}
     private static String safe(Exception e){return e.getClass().getSimpleName()+": "+(e.getMessage()==null?"":e.getMessage());}
     private void recordPosition(TeamBridge.PositionEstimate p){
-        if(!running||!sessionConsent||p==null||!sessionId.equals(p.session_id))return;
+        if(!running||!sessionConsent||activeMode.equals("guidance")||p==null||!sessionId.equals(p.session_id))return;
         if(!validPosition(p)){note("B 추정값 제외 · 좌표/불확실성/시각 형식을 확인하세요.");return;}
-        final String json;try{json=gson.toJson(p);}catch(RuntimeException ex){note("B 추정값 제외 · "+safe(ex));return;}io.execute(()->{try(FileOutputStream out=new FileOutputStream(new File(context.getFilesDir(),"candidate_positions.jsonl"),true)){out.write((json+"\n").getBytes(StandardCharsets.UTF_8));}catch(Exception e){note("후보 위치 기록 실패 · "+safe(e));}});
+        try{appendPosition(gson.toJson(p));}catch(RuntimeException ex){note("B 추정값 제외 · "+safe(ex));}
+    }
+    private void appendPosition(String json){
+        io.execute(()->{try(FileOutputStream out=new FileOutputStream(new File(context.getFilesDir(),"candidate_positions.jsonl"),true)){out.write((json+"\n").getBytes(StandardCharsets.UTF_8));}catch(Exception e){note("후보 위치 기록 실패 · "+safe(e));}});
     }
     private static boolean validPosition(TeamBridge.PositionEstimate p){
         return p.utc_ms>=0&&p.elapsed_ns>=0

@@ -62,10 +62,11 @@ final class CandidateClient {
                 parsed.getRef() != null) throw new IOException("HTTP(S) 서버 주소를 확인하세요.");
         return base;
     }
-    Entry prepare(String session, String server, String description) throws IOException {
+    Entry prepare(String session, String server, String description, boolean guidance, String title,
+                  String destination, String mapVersion) throws IOException {
         List<Entry> prior = entries("session_id=?", session);
         if (!prior.isEmpty()) return prior.get(0);
-        if (description.isEmpty() || description.length() > 10000)
+        if ((!guidance && description.isEmpty()) || description.length() > 10000)
             throw new IOException("후보 설명을 1~10,000자로 입력하세요.");
         JsonObject body = new JsonObject();
         body.addProperty("consent", true);
@@ -74,20 +75,32 @@ final class CandidateClient {
         body.addProperty("description", description);
         JsonArray ids = new JsonArray();
         for (String id : store.consentedEvidence(session, 5000)) ids.add(id);
-        if (ids.size() == 0) throw new IOException("기록에 동의한 관측이 없습니다.");
+        if (!guidance && ids.size() == 0) throw new IOException("기록에 동의한 관측이 없습니다.");
         body.add("evidence_record_ids", ids);
         JsonArray estimates = new JsonArray();
         if (positionFile.isFile()) {
             try (BufferedReader reader = Files.newBufferedReader(positionFile.toPath(), StandardCharsets.UTF_8)) {
                 String line;
-                while (estimates.size() < 5000 && (line = reader.readLine()) != null) {
+                while ((guidance || estimates.size() < 5000) && (line = reader.readLine()) != null) {
                     JsonObject point = JsonParser.parseString(line).getAsJsonObject();
-                    if (point.has("session_id") && session.equals(point.get("session_id").getAsString()))
+                    if (point.has("session_id") && session.equals(point.get("session_id").getAsString())
+                            && (!guidance || (point.has("source") && "gps".equals(point.get("source").getAsString())))) {
+                        if (estimates.size() == 5000) throw new IOException("GPS 기록점이 서버 제한(5,000개)을 초과합니다.");
                         estimates.add(point);
+                    }
                 }
             }
         }
         body.add("position_estimates", estimates);
+        if (guidance) {
+            if (estimates.size()<2) throw new IOException("기록된 GPS 위치가 2개 미만입니다.");
+            if (title.isEmpty() || title.length()>100) throw new IOException("경로 이름을 1~100자로 입력하세요.");
+            if (destination.isEmpty() || mapVersion.isEmpty()) throw new IOException("목적지와 기록 당시 지도 버전을 확인하세요.");
+            body.addProperty("title",title);
+            body.addProperty("destination_id",destination);
+            body.addProperty("map_version",mapVersion);
+            body.add("consent_at_ms",estimates.get(0).getAsJsonObject().get("consent_at_ms"));
+        }
         byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
         if (bytes.length > 4000000) throw new IOException("후보 본문이 서버 크기 제한을 초과했습니다.");
         ContentValues row = new ContentValues();

@@ -43,7 +43,7 @@ public final class ObservationStore extends SQLiteOpenHelper implements BatchUpl
     }
     public void insert(Observation value) {
         if (value == null || value.record_id == null || value.session_id == null || value.device_id == null) throw new IllegalArgumentException("Missing record identity");
-        if ("guidance".equals(value.mode) && (value.gps_lat != null || value.gps_lon != null || value.gps_accuracy != null || value.gps_age_ms != null || value.gps_provider != null)) throw new IllegalArgumentException("Guidance mode cannot persist GPS");
+        if (!GuidanceRecording.allowsBle(value.mode,value.candidate_consent)) throw new IllegalArgumentException("Guidance observations require recording consent");
         String json = GSON.toJson(value);
         SQLiteDatabase db = getWritableDatabase();
         ContentValues row = new ContentValues();

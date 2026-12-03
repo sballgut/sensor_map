@@ -28,13 +28,14 @@ public final class MainActivity extends Activity {
     private SharedPreferences prefs;
     private Spinner mode;
     private CheckBox consent;
-    private EditText url,token,declination,reference,description;
+    private EditText url,token,declination,reference,description,routeTitle;
     private TextView summary,logView,mapView;
     private ViewFlipper screens;
     private DestinationHomeView destinationHome;
     private String activeMode="guidance";
     private volatile boolean destroyed;
     private boolean replaying,restoring;
+    private long consentAt;
     private volatile long generation;
     private int exportKind;
     private final Runnable statusTick=new Runnable(){public void run(){
@@ -47,6 +48,7 @@ public final class MainActivity extends Activity {
     }};
     private void updateControls(){
         boolean collecting=engine.running;
+        if (!collecting && !consent.isEnabled()) consent.setChecked(false);
         mode.setEnabled(!collecting);consent.setEnabled(!collecting);
         declination.setEnabled(!collecting);reference.setEnabled(!collecting);
     }
@@ -73,14 +75,14 @@ public final class MainActivity extends Activity {
         if(Build.VERSION.SDK_INT>=30){screens.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());v.setPadding(bars.left,bars.top,bars.right,bars.bottom);return insets;});screens.requestApplyInsets();}
         button(box,"← 목적지 검색으로",()->{((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(screens.getWindowToken(),0);screens.setDisplayedChild(0);});
         TextView title=new TextView(this);title.setText("Sensor A·E · 수집 실험실");title.setTextSize(25);box.addView(title);
-        TextView intro=new TextView(this);intro.setText("34개 센서 레지스트리 / 주변 BLE 관측 / 팀 서버 전송\n수집 시작 후 화면을 꺼도 계속 수집합니다. 앱 또는 알림에서 중지하세요.\n안내는 GPS 미사용 모드입니다. 실제 길 안내 UI는 B·C·D 연동 후 추가합니다.");box.addView(intro);
-        mode=new Spinner(this);mode.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"안내 · GPS 미사용","수집 · GPS 라벨","평가 · GPS 라벨"}));box.addView(mode);
+        TextView intro=new TextView(this);intro.setText("안내에서는 현재 위치를 사용합니다. 이동 기록에 동의하면 화면을 꺼도 GPS 경로와 주변 BLE 관측을 저장합니다.");box.addView(intro);
+        mode=new Spinner(this);mode.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"안내 · GPS","수집 · GPS 라벨","평가 · GPS 라벨"}));box.addView(mode);
         mode.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onNothingSelected(android.widget.AdapterView<?> p){} public void onItemSelected(android.widget.AdapterView<?> p,View v,int pos,long id){if(engine.running)return;activeMode=new String[]{"guidance","collection","evaluation"}[pos];}});
         reference=field(box,"기준 지점 ID (선택)","");
         declination=field(box,"고정 자북 보정각(도) · 미확인 시 0",prefs.getString("declination","0"));
         consent=new CheckBox(this);consent.setText("이 세션을 경로 후보 근거로 기록하는 데 동의");box.addView(consent);
-        consent.setOnCheckedChangeListener((b,checked)->{if(checked&&!restoring)new AlertDialog.Builder(this).setTitle("후보 기록 동의").setMessage("BLE 관측, B가 제공한 추정 위치·불확실성을 세션에 연결해 저장합니다. 서버 제출은 별도 버튼입니다. 동의를 끄면 이후 세션의 후보 기록을 만들지 않습니다. 일반 실험 관측은 동의 여부와 관계없이 로컬 저장됩니다.").setPositiveButton("동의",(d,w)->{}).setNegativeButton("취소",(d,w)->consent.setChecked(false)).setOnCancelListener(d->consent.setChecked(false)).show();});
-        button(box,"BLE 수집 시작",()->startRequested());button(box,"수집 중지",()->stop());
+        consent.setOnCheckedChangeListener((b,checked)->{if(checked&&!restoring)new AlertDialog.Builder(this).setTitle("이번 세션의 기록에 동의할까요?").setMessage("안내 중 GPS 이동 기록을 휴대폰에 저장하고 주변 BLE 관측은 팀 서버로 전송합니다. 이동 경로 제출은 별도로 선택합니다. 수집·평가 모드에서는 실험 관측을 기본 저장합니다.").setPositiveButton("동의",(d,w)->consentAt=System.currentTimeMillis()).setNegativeButton("취소",(d,w)->consent.setChecked(false)).setOnCancelListener(d->consent.setChecked(false)).show();});
+        button(box,"선택한 모드 시작",()->startRequested());button(box,"수집 중지",()->stop());
         summary=new TextView(this);summary.setTextSize(14);box.addView(summary);
         button(box,"공용 API · 전체 센서 최신값 새로고침",()->network.execute(()->{try{List<PublicApi.SensorSnapshot> data=publicApi.refreshMap();main.post(()->renderMap(data,"서버 조회"));}catch(Exception e){note("공용 API 실패 · 캐시 유지 · "+safe(e));}}));
         mapView=new TextView(this);box.addView(mapView);
@@ -92,7 +94,8 @@ public final class MainActivity extends Activity {
         button(box,"수신 창 CSV 내보내기",()->export(3));
         button(box,"후보 추정 JSONL 내보내기",()->export(2));
         button(box,"마지막 세션 재생",()->replay());
-        description=field(box,"후보 설명 (B의 추정이 없으면 관측 세션 근거만 제출)","");
+        routeTitle=field(box,"안내 경로 이름 (제출 시 필수)","");
+        description=field(box,"후보 설명 (안내 경로는 선택)","");
         button(box,"동의한 세션 후보 제출",this::submitCandidate);
         button(box,"저장한 후보 · 상태 확인 및 재전송",this::showSubmissions);
         button(box,"지도·그래프·모델 업데이트",()->{if(!serverPermission(true))return;String base=url.getText().toString().trim();network.execute(()->{try{note("업데이트 완료 · "+releases.install(base));}catch(Exception e){note("업데이트 실패 · 기존 버전 유지 · "+safe(e));}});});
@@ -112,23 +115,30 @@ public final class MainActivity extends Activity {
         if(engine.running){note("이미 수집 중입니다.");return;}
         replaying=false;generation++;
         List<String> missing=new ArrayList<>();
-        if(Build.VERSION.SDK_INT>=31){for(String p:new String[]{Manifest.permission.BLUETOOTH_SCAN,Manifest.permission.BLUETOOTH_CONNECT})if(checkSelfPermission(p)!=PackageManager.PERMISSION_GRANTED)missing.add(p);}
-        // BLE observations are used for physical location inference, so neverForLocation
-        // is not appropriate. Permission does not enable GPS providers in guidance mode.
+        if(Build.VERSION.SDK_INT>=31 && GuidanceRecording.allowsBle(activeMode, consent.isChecked())){for(String p:new String[]{Manifest.permission.BLUETOOTH_SCAN,Manifest.permission.BLUETOOTH_CONNECT})if(checkSelfPermission(p)!=PackageManager.PERMISSION_GRANTED)missing.add(p);}
         if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){missing.add(Manifest.permission.ACCESS_FINE_LOCATION);missing.add(Manifest.permission.ACCESS_COARSE_LOCATION);}
         if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)missing.add(Manifest.permission.POST_NOTIFICATIONS);
         if(!missing.isEmpty()){requestPermissions(missing.toArray(new String[0]),100);return;}
         start();
     }
-    @Override public void onRequestPermissionsResult(int c,String[] p,int[] g){super.onRequestPermissionsResult(c,p,g);if(c==100){boolean allowed=g.length==p.length&&g.length>0;for(int i=0;i<Math.min(p.length,g.length);i++){if(!p[i].equals(Manifest.permission.ACCESS_COARSE_LOCATION)&&!p[i].equals(Manifest.permission.POST_NOTIFICATIONS)&&g[i]!=PackageManager.PERMISSION_GRANTED)allowed=false;}if(allowed)start();else note("주변 기기와 정확한 위치 권한을 확인하고 다시 시작하세요. BLE 위치 추정에 권한이 필요하지만 안내 모드는 GPS 좌표를 요청하지 않습니다.");}}
+    @Override public void onRequestPermissionsResult(int c,String[] p,int[] g){
+        super.onRequestPermissionsResult(c,p,g);
+        if(c!=100)return;
+        boolean fine=checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED;
+        boolean ble=Build.VERSION.SDK_INT<31 || (checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN)==PackageManager.PERMISSION_GRANTED
+                && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)==PackageManager.PERMISSION_GRANTED);
+        if(g.length>0 && fine && (activeMode.equals("guidance")||ble))start();
+        else note("위치 및 주변 기기 권한을 확인하고 다시 시작하세요.");
+    }
     private void start(){
         double correction;try{correction=Double.parseDouble(declination.getText().toString());if(!Double.isFinite(correction)||Math.abs(correction)>180)throw new Exception();}catch(Exception e){note("보정각을 -180~180 범위로 입력하세요.");return;}
         if(engine.running){note("이미 수집 중입니다.");return;}
         prefs.edit().putString("server_url",url.getText().toString().trim()).putString("server_token",token.getText().toString().trim()).putString("declination",declination.getText().toString()).apply();
         Intent intent=new Intent(this,CollectionService.class).setAction(CollectionService.START)
             .putExtra("mode",activeMode).putExtra("consent",consent.isChecked())
+            .putExtra("consent_at",consentAt)
             .putExtra("reference",reference.getText().toString().trim()).putExtra("correction",correction);
-        try{startForegroundService(intent);note("수집 시작 요청 · 화면을 꺼도 수집합니다. 알림에서 중지할 수 있습니다.");}
+        try{startForegroundService(intent);note("시작 요청 · 앱이나 알림에서 종료할 수 있습니다.");}
         catch(RuntimeException error){note("수집 시작 실패 · "+safe(error));}
     }
     private void stop(){
@@ -156,12 +166,43 @@ public final class MainActivity extends Activity {
         String address = url.getText().toString().trim();
         String key = token.getText().toString().trim();
         String text = description.getText().toString().trim();
+        String title = routeTitle.getText().toString().trim();
+        boolean guidance=session.equals(prefs.getString("gps_session",null));
+        if(guidance){
+            String bundle=prefs.getString("recorded_bundle",null);
+            io.execute(()->{
+                try {
+                    if(!ReleaseInstaller.safeVersion(bundle))throw new IOException("기록 당시 설치된 지도 묶음이 없습니다.");
+                    File file=new File(new File(new File(getFilesDir(),"releases"),bundle),"destinations.json");
+                    try (Reader reader=new InputStreamReader(new FileInputStream(file),java.nio.charset.StandardCharsets.UTF_8)){
+                        com.google.gson.JsonObject catalog=com.google.gson.JsonParser.parseReader(reader).getAsJsonObject();
+                        String version=catalog.get("version").getAsString();
+                        com.google.gson.JsonArray places=catalog.getAsJsonArray("destinations");
+                        String[] names=new String[places.size()], ids=new String[places.size()];
+                        for(int i=0;i<places.size();i++){
+                            com.google.gson.JsonObject d=places.get(i).getAsJsonObject();
+                            ids[i]=d.get("id").getAsString();
+                            names[i]=(d.has("name")&&!d.get("name").isJsonNull()?d.get("name").getAsString()+" · ":"")+ids[i];
+                        }
+                        if(ids.length==0)throw new IOException("기록 당시 지도에 목적지가 없습니다.");
+                        main.post(()->{if(!destroyed)new AlertDialog.Builder(this).setTitle("기록한 경로의 목적지")
+                            .setItems(names,(dialog,index)->queueCandidate(session,address,key,text,true,title,ids[index],version))
+                            .setNegativeButton("취소",null).show();});
+                    }
+                }catch(Exception ex){note("제출 준비 실패 · "+safe(ex));}
+            });
+            return;
+        }
+        queueCandidate(session,address,key,text,false,"","","");
+    }
+    private void queueCandidate(String session,String address,String key,String text,boolean guidance,
+                                String title,String destination,String mapVersion){
         boolean allowed = serverPermission(true);
         // Flush queued observation/position writes before freezing this stopped session.
         io.execute(() -> network.execute(() -> {
             try {
                 String base = CandidateClient.baseUrl(address);
-                CandidateClient.Entry entry = candidates.prepare(session, base, text);
+                CandidateClient.Entry entry = candidates.prepare(session, base, text, guidance,title,destination,mapVersion);
                 note(entry.label());
                 if (allowed && CandidateClient.QUEUED.equals(entry.state))
                     note(candidates.send(entry, base, key, false).label());
