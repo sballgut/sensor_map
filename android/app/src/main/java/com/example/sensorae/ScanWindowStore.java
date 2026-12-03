@@ -28,17 +28,17 @@ public final class ScanWindowStore extends SQLiteOpenHelper implements BatchUplo
     };
 
     public ScanWindowStore(Context context) {
-        super(context.getApplicationContext(), "scan_windows.db", null, 1);
+        super(context.getApplicationContext(), "scan_windows.db", null, 2);
     }
 
     @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE scan_windows (window_id TEXT PRIMARY KEY, json TEXT NOT NULL, " +
-                "acknowledged INTEGER NOT NULL DEFAULT 0, last_attempt_ms INTEGER NOT NULL DEFAULT 0)");
+                "acknowledged INTEGER NOT NULL DEFAULT 0, upload_failed INTEGER NOT NULL DEFAULT 0, last_attempt_ms INTEGER NOT NULL DEFAULT 0)");
         db.execSQL("CREATE INDEX scan_windows_pending ON scan_windows(acknowledged,last_attempt_ms)");
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        throw new IllegalStateException("Explicit scan window migration required");
+        if (oldVersion < 2) db.execSQL("ALTER TABLE scan_windows ADD COLUMN upload_failed INTEGER NOT NULL DEFAULT 0");
     }
 
     public void insert(ScanWindowRecorder.Window window) {
@@ -50,7 +50,7 @@ public final class ScanWindowStore extends SQLiteOpenHelper implements BatchUplo
 
     @Override public int countPending() {
         try (Cursor cursor = getReadableDatabase().rawQuery(
-                "SELECT COUNT(*) FROM scan_windows WHERE acknowledged=0", null)) {
+                "SELECT COUNT(*) FROM scan_windows WHERE acknowledged=0 AND upload_failed=0", null)) {
             cursor.moveToFirst();
             return cursor.getInt(0);
         }
@@ -58,7 +58,7 @@ public final class ScanWindowStore extends SQLiteOpenHelper implements BatchUplo
 
     public BatchUploader.Result uploadOnce(String base, String key) {
         JsonArray rows = new JsonArray();
-        try (Cursor cursor = getReadableDatabase().query(TABLE, new String[]{"json"}, "acknowledged=0",
+        try (Cursor cursor = getReadableDatabase().query(TABLE, new String[]{"json"}, "acknowledged=0 AND upload_failed=0",
                 null, null, null, "last_attempt_ms,rowid", "100")) {
             while (cursor.moveToNext()) rows.add(JsonParser.parseString(cursor.getString(0)));
         }
@@ -71,29 +71,34 @@ public final class ScanWindowStore extends SQLiteOpenHelper implements BatchUplo
         updatePending(ids, values);
     }
 
-    @Override public void acknowledge(Set<String> ids) {
-        ContentValues values = new ContentValues();
-        values.put("acknowledged", 1);
-        updatePending(ids, values);
-    }
-
     private void updatePending(Set<String> ids, ContentValues values) {
         if (ids.isEmpty()) return;
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
-            for (String id : ids) db.update(TABLE, values, "window_id=? AND acknowledged=0", new String[]{id});
+            for (String id : ids) db.update(TABLE, values, "window_id=? AND acknowledged=0 AND upload_failed=0", new String[]{id});
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
         }
     }
 
+    @Override public void applyResults(BatchUploader.Outcomes outcomes) {
+        outcomes.save(getWritableDatabase(), "scan_windows", "window_id");
+    }
+
+    public int countFailed() {
+        try (Cursor cursor = getReadableDatabase().rawQuery("SELECT COUNT(*) FROM scan_windows WHERE upload_failed=1", null)) {
+            cursor.moveToFirst();
+            return cursor.getInt(0);
+        }
+    }
+
     public void exportCsv(OutputStream stream) throws IOException {
         OutputStreamWriter writer = new OutputStreamWriter(stream, StandardCharsets.UTF_8);
         writer.write('\ufeff');
-        writer.write(String.join(",", CSV_FIELDS) + ",acknowledged\r\n");
-        try (Cursor cursor = getReadableDatabase().query(TABLE, new String[]{"json", "acknowledged"},
+        writer.write(String.join(",", CSV_FIELDS) + ",acknowledged,upload_failed\r\n");
+        try (Cursor cursor = getReadableDatabase().query(TABLE, new String[]{"json", "acknowledged", "upload_failed"},
                 null, null, null, null, "rowid")) {
             while (cursor.moveToNext()) {
                 JsonObject row = JsonParser.parseString(cursor.getString(0)).getAsJsonObject();
@@ -102,6 +107,8 @@ public final class ScanWindowStore extends SQLiteOpenHelper implements BatchUplo
                     writer.write(',');
                 }
                 writer.write(Integer.toString(cursor.getInt(1)));
+                writer.write(',');
+                writer.write(Integer.toString(cursor.getInt(2)));
                 writer.write("\r\n");
             }
         }

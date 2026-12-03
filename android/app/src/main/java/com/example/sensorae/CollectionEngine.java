@@ -213,12 +213,10 @@ final class CollectionEngine {
         if(!syncing.compareAndSet(false,true))return;
         network.execute(()->{try{
             int ack=0;BatchUploader.Result result=null;
-            for(int i=0;i<10;i++){result=new BatchUploader(base,key,store).uploadOnce();ack+=result.acknowledged;if(result.pending==0||result.acknowledged==0)break;}
-            if(result!=null)syncStatus="관측 전송 확인 "+ack+"건 · 대기 "+result.pending+"건 · "+result.message;
-            if(windowStore.countPending()>0){
-                BatchUploader.Result sent=windowStore.uploadOnce(base,key);
-                syncStatus+="\n수신 창 전송 확인 "+sent.acknowledged+"건 · 대기 "+sent.pending+"건 · "+sent.message;
-            }
+            for(int i=0;i<10;i++){result=new BatchUploader(base,key,store).uploadOnce();ack+=result.acknowledged;if(result.pending==0||(result.acknowledged==0&&result.rejected==0))break;}
+            if(result!=null)syncStatus="관측 전송 확인 "+ack+"건 · 대기 "+result.pending+"건 · 전송 실패 "+store.countFailed()+"건 · "+result.message;
+            BatchUploader.Result sent=windowStore.uploadOnce(base,key);
+            syncStatus+="\n수신 창 전송 확인 "+sent.acknowledged+"건 · 대기 "+sent.pending+"건 · 전송 실패 "+windowStore.countFailed()+"건 · "+sent.message;
         }catch(Exception error){syncStatus="전송 실패 · 대기열 유지";note(syncStatus+" · "+safe(error));}finally{syncing.set(false);}});
     }
     String status() {
