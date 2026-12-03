@@ -93,6 +93,36 @@ class SharedRouteTests(unittest.TestCase):
         for row in manage()["routes"]:
             self.assertEqual(("withdrawn", "공사"), (row["status"], row["last_reason"]))
 
+    def test_admin_release_list_tracks_rollback_and_route_recheck(self):
+        path = "/v1/admin/releases"
+        def listing():
+            return self.api.route("GET", path, "Bearer admin")
+
+        for token in (None, "Bearer app"):
+            with self.assertRaises(ApiError) as error:
+                self.api.route("GET", path, token)
+            self.assertEqual(401, error.exception.status)
+        self.assertEqual(dict(current_version=None, releases=[], history=[]), listing())
+        edge = self.edges.pop(0)
+        self.publish("old-map")
+        self.edges.append(edge)
+        self.publish("new-map")
+        rid = self.create(dict(candidate_id=self.candidate(), kind="graph", map_version="new-map",
+                               start_label="gate", node_ids=["a","b","c"]))["route_id"]
+        self.assertEqual("bundle-new-map", listing()["current_version"])
+        result = self.api.route("POST", path + "/rollback", "Bearer admin",
+                                dict(version="bundle-old-map", reason="restore"))
+        self.assertEqual([rid], result["route_recheck"]["needs_review_route_ids"])
+        data = listing()
+        self.assertEqual("bundle-old-map", data["current_version"])
+        self.assertEqual([("bundle-new-map","new-map",False), ("bundle-old-map","old-map",True)],
+                         [(r["version"],r["map_version"],r["current"]) for r in data["releases"]])
+        self.assertEqual([("rollback","bundle-old-map","restore"), ("publish","bundle-new-map","approved release"),
+                          ("publish","bundle-old-map","approved release")],
+                         [(r["action"],r["version"],r["reason"]) for r in data["history"]])
+        (self.store.root / "bundle-new-map" / "graph.json").unlink()
+        self.assertIsNone(listing()["releases"][0]["map_version"])
+
     def test_graph_lifecycle(self):
         cid = self.candidate()
         body = dict(candidate_id=cid, kind="graph", map_version="v1", node_ids=["a","b","c"], start_label="gate")

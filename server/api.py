@@ -484,6 +484,26 @@ class Store:
                 if temp.exists():
                     shutil.rmtree(temp)
 
+    def release_list(self):
+        with self.lock:
+            active = self.db.execute("SELECT value FROM settings WHERE key='current_release'").fetchone()
+            current = active[0] if active else None
+            versions = self.db.execute("SELECT version, created_ms FROM releases "
+                                       "ORDER BY created_ms DESC, rowid DESC").fetchall()
+            history = self.db.execute("SELECT version, action, reason, at_ms FROM deployment_history "
+                                      "ORDER BY at_ms DESC, id DESC").fetchall()
+        releases = []
+        for version, created_ms in versions:
+            # Previously published bundles may lack a graph version or an intact asset.
+            try:
+                graph = json.loads((self.root / version / "graph.json").read_text(encoding="utf-8"))
+                map_version = graph.get("version") if isinstance(graph, dict) else None
+            except (OSError, ValueError):
+                map_version = None
+            releases.append(dict(version=version, created_ms=created_ms, current=version == current,
+                                 map_version=map_version if isinstance(map_version, str) else None))
+        return dict(current_version=current, releases=releases, history=[dict(row) for row in history])
+
     def current(self):
         with self.lock:
             row = self.db.execute("SELECT r.manifest FROM releases r JOIN settings s ON r.version=s.value WHERE s.key='current_release'").fetchone()
@@ -558,6 +578,8 @@ class Application:
                     return self.store.detail(cid)
                 if method == "POST":
                     return self.store.transition(cid, body or {})
+            if method == "GET" and path == "/v1/admin/releases":
+                return self.store.release_list()
             if method == "POST" and path == "/v1/admin/releases":
                 return self.store.publish(body or {})
             if method == "POST" and path == "/v1/admin/releases/rollback":
