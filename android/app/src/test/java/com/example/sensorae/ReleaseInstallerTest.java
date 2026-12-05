@@ -8,6 +8,20 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class ReleaseInstallerTest {
+    @Test public void overlappingGuidanceOwnersBlockInstallAndRollbackUntilBothEnd() {
+        ReleaseInstaller installer = new ReleaseInstaller(new java.io.File("unused"), null);
+        Object navigation = new Object(), collection = new Object();
+        installer.setGuidanceActive(navigation, true);
+        installer.setGuidanceActive(navigation, true);
+        installer.setGuidanceActive(collection, true);
+        installer.setGuidanceActive(collection, false);
+        assertTrue(assertThrows(IOException.class, () -> installer.install("bad")).getMessage().contains("안내 중"));
+        assertTrue(assertThrows(IOException.class, installer::rollback).getMessage().contains("안내 중"));
+        installer.setGuidanceActive(navigation, false);
+        assertEquals("Invalid server address", assertThrows(IOException.class, () -> installer.install("bad")).getMessage());
+        assertEquals("No previous release available", assertThrows(IOException.class, installer::rollback).getMessage());
+    }
+
     private JsonObject manifest() {
         JsonObject result = new JsonObject(); result.addProperty("version", "v1"); result.addProperty("compatibility", 1);
         JsonArray assets = new JsonArray();

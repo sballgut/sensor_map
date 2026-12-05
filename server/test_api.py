@@ -229,9 +229,47 @@ class ApiTests(unittest.TestCase):
     def stage(self, value=1):
         source = self.directory / "input"
         source.mkdir(exist_ok=True)
-        for name in ("map", "graph", "destinations", "model"):
-            (source / (name + ".json")).write_text(json.dumps({"test_fixture": value}))
+        version = str(value)
+        assets = {
+            "map": {"version": version},
+            "graph": {"version": version, "nodes": [{"id": "a"}, {"id": "b"}],
+                      "edges": [{"from": "a", "to": "b"}]},
+            "destinations": {"version": version, "destinations": [{"id": "gate", "nodeId": "b"}]},
+            "model": {"sensor_order": ["s1"], "fingerprints": [{"rssi": [-70]}]},
+        }
+        for name, asset in assets.items():
+            (source / (name + ".json")).write_text(json.dumps(asset))
         return str(source)
+
+    def test_invalid_bundle_never_replaces_current_or_publishes_candidate(self):
+        self.store.publish(dict(version="good", compatibility=1, source_dir=self.stage()))
+        cid = self.candidate()
+        self.store.transition(cid, dict(status="under_review", reason="review"))
+        self.store.transition(cid, dict(status="approved", reason="approved"))
+        for name, change in [
+            ("graph", lambda x: x["edges"][0].update({"from": "absent"})),
+            ("graph", lambda x: x["edges"][0].update(to="absent")),
+            ("destinations", lambda x: x["destinations"][0].update(nodeId="absent")),
+            ("map", lambda x: x.update(version="different")),
+            ("destinations", lambda x: x.update(version="different")),
+            ("model", lambda x: x["fingerprints"][0].update(rssi=[])),
+            ("model", lambda x: x.pop("sensor_order")),
+        ]:
+            with self.subTest(asset=name, change=change):
+                source = Path(self.stage(2))
+                path = source / (name + ".json")
+                data = json.loads(path.read_text())
+                change(data)
+                path.write_text(json.dumps(data))
+                with self.assertRaises(ApiError) as caught:
+                    self.store.publish(dict(version="next", compatibility=1, source_dir=str(source), candidate_ids=[cid]))
+                self.assertEqual(400, caught.exception.status)
+                self.assertEqual("good", self.store.current()["version"])
+                self.assertEqual("approved", self.store.detail(cid)["status"])
+                self.assertFalse((self.store.root / "next").exists())
+        self.store.publish(dict(version="next", compatibility=1, source_dir=self.stage(2), candidate_ids=[cid]))
+        self.assertEqual("next", self.store.current()["version"])
+        self.assertEqual("published", self.store.detail(cid)["status"])
 
     def test_publish_requires_approval_and_assets(self):
         cid = self.candidate()

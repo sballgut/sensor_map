@@ -25,16 +25,20 @@ public final class ReleaseInstaller {
     }
     private final BundleValidator validator;
     private final File root;
-    private final AtomicFile pointer;
+    private static ReleaseInstaller instance;
+    public static synchronized ReleaseInstaller get(Context context) {
+        if (instance == null) instance = new ReleaseInstaller(context.getApplicationContext());
+        return instance;
+    }
+    private final Set<Object> guidanceOwners = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Gson gson = new Gson();
-    private boolean pinned;
-    private String guidanceVersion;
+    private ReleaseInstaller(Context app) {
+        this(new File(app.getFilesDir(), "releases"), app instanceof BundleValidator ? (BundleValidator) app : null);
+    }
 
-    public ReleaseInstaller(Context context) {
-        Context app = context.getApplicationContext();
-        validator = app instanceof BundleValidator ? (BundleValidator) app : null;
-        root = new File(context.getApplicationContext().getFilesDir(), "releases");
-        pointer = new AtomicFile(new File(root, "active.json"));
+    ReleaseInstaller(File root, BundleValidator validator) {
+        this.root = root;
+        this.validator = validator;
     }
 
     /** Run off the UI thread. Throws rather than replacing a release while guidance is active. */
@@ -82,13 +86,13 @@ public final class ReleaseInstaller {
     }
 
     public synchronized String currentVersion() {
-        return pinned ? guidanceVersion : readPointer().current;
+        return readPointer().current;
     }
-    public synchronized void pinForGuidance() {
-        if (!pinned) { guidanceVersion = readPointer().current; pinned = true; }
+
+    public synchronized void setGuidanceActive(Object owner, boolean active) {
+        if (active) guidanceOwners.add(owner);
+        else guidanceOwners.remove(owner);
     }
-    public synchronized void unpin() { pinned = false; guidanceVersion = null; }
-    public synchronized String pinnedVersion() { return pinned ? guidanceVersion : null; }
 
     public synchronized String rollback() throws IOException {
         ensureUnpinned();
@@ -109,7 +113,7 @@ public final class ReleaseInstaller {
     }
 
     private void ensureUnpinned() throws IOException {
-        if (pinned) throw new IOException("안내 중에는 버전을 교체할 수 없습니다. 안내 종료 후 다시 시도하세요.");
+        if (!guidanceOwners.isEmpty()) throw new IOException("안내 중에는 버전을 교체할 수 없습니다. 안내 종료 후 다시 시도하세요.");
     }
     public static boolean safeVersion(String value) {
         return value != null && value.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
@@ -226,7 +230,7 @@ public final class ReleaseInstaller {
         }
     }
     private synchronized Pointer readPointer() {
-        try (InputStream input = pointer.openRead(); InputStreamReader reader = new InputStreamReader(input, StandardCharsets.UTF_8)) {
+        try (InputStream input = new AtomicFile(new File(root, "active.json")).openRead(); InputStreamReader reader = new InputStreamReader(input, StandardCharsets.UTF_8)) {
             Pointer state = gson.fromJson(reader, Pointer.class);
             if (state == null || !safeVersion(state.current)) return new Pointer(null, null);
             if (state.previous != null && !safeVersion(state.previous)) state.previous = null;
@@ -234,6 +238,7 @@ public final class ReleaseInstaller {
         } catch (IOException | RuntimeException error) { return new Pointer(null, null); }
     }
     private void writePointer(Pointer state) throws IOException {
+        AtomicFile pointer = new AtomicFile(new File(root, "active.json"));
         FileOutputStream output = null;
         try {
             output = pointer.startWrite(); output.write(gson.toJson(state).getBytes(StandardCharsets.UTF_8));

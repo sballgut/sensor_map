@@ -52,7 +52,7 @@ class MainActivity : ComponentActivity() {
                         val campus = app.campus(release)
                         // Withdrawn routes are refused when guidance starts, not only by the screens that list them.
                         val received = SharedRouteStore(applicationContext, campus)
-                        return CampusViewModel(campus, withdrawnRouteIds = { received.withdrawn() }) as T
+                        return CampusViewModel(campus, withdrawnRouteIds = { received.withdrawn() }, setGuidanceActive = app.releases::setGuidanceActive) as T
                     }
                 })
                 val state by model.state.collectAsStateWithLifecycle()

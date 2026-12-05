@@ -27,7 +27,7 @@ class SharedRouteTests(unittest.TestCase):
         polygon = [(-100,-100),(100,-100),(100,100),(10,100),(10,5),(-10,5),(-10,100),(-100,100)]
         assets = dict(graph=dict(nodes=self.nodes, edges=self.edges),
                       map=dict(origin=dict(latitude=0, longitude=0), boundary=[dict(x=x,y=y) for x,y in polygon]),
-                      destinations=dict(destinations=[dict(id="dest",nodeId="c")]), model={})
+                      destinations=dict(destinations=[dict(id="dest",nodeId="c")]), model=dict(sensor_order=[], fingerprints=[]))
         for name, data in assets.items():
             (self.stage / (name+".json")).write_text(json.dumps(dict(data, version=version)))
         return self.store.publish(dict(version="bundle-"+version, compatibility=1, source_dir=str(self.stage)))

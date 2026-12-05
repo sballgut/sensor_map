@@ -35,6 +35,45 @@ def text(value, field, limit=256):
     return value
 
 
+def validate_release_assets(assets):
+    """RF-65: check relationships on the exact asset bytes being published."""
+    def rows(obj, key):
+        value = obj.get(key)
+        if not isinstance(value, list):
+            raise ValueError(f"{key}: expected a list")
+        return value
+
+    def objects(obj, key):
+        values = rows(obj, key)
+        if any(not isinstance(item, dict) for item in values):
+            raise ValueError(f"{key}: expected objects")
+        return values
+
+    if any(not isinstance(asset, dict) for asset in assets.values()):
+        raise ValueError("each asset must be a JSON object")
+    graph, destinations, model = assets["graph"], assets["destinations"], assets["model"]
+    version = graph.get("version")
+    if not isinstance(version, str) or not version.strip() or any(
+            assets[name].get("version") != version for name in ("map", "destinations")):
+        raise ValueError("map, graph and destinations must have the same non-empty version")
+
+    nodes = objects(graph, "nodes")
+    ids = {text(node.get("id"), "node id") for node in nodes}
+    if not ids or len(ids) != len(nodes):
+        raise ValueError("graph needs nodes with unique ids")
+    for edge in objects(graph, "edges"):
+        for end in ("from", "to"):
+            if text(edge.get(end), end) not in ids:
+                raise ValueError(f"edge {end} references an unknown node")
+    for destination in objects(destinations, "destinations"):
+        if text(destination.get("nodeId"), "nodeId") not in ids:
+            raise ValueError("destination references an unknown node")
+    sensors = rows(model, "sensor_order")
+    for fingerprint in objects(model, "fingerprints"):
+        if len(rows(fingerprint, "rssi")) != len(sensors):
+            raise ValueError("rssi length differs from sensor_order")
+
+
 def validate_record(record):
     if not isinstance(record, dict):
         raise ValueError("record must be an object")
@@ -447,7 +486,6 @@ class Store:
                 file = source / name
                 if not file.is_file() or file.stat().st_size > 20 * 1024 * 1024:
                     raise ValueError(f"missing/oversized asset: {name}")
-                json.loads(file.read_text(encoding="utf-8"))
         except (ValueError, TypeError, OSError) as exc:
             raise ApiError(400, str(exc))
         with self.lock:
@@ -459,11 +497,23 @@ class Store:
             temp = Path(tempfile.mkdtemp(prefix=".staging-", dir=self.root))
             try:
                 assets = []
+                parsed = {}
                 for logical, name in filenames.items():
-                    data = (source / name).read_bytes()
+                    try:
+                        with (source / name).open("rb") as stream:
+                            data = stream.read(20 * 1024 * 1024 + 1)
+                        if len(data) > 20 * 1024 * 1024:
+                            raise ValueError("asset exceeds size limit")
+                        parsed[logical] = json.loads(data.decode("utf-8"))
+                    except (OSError, ValueError, RecursionError) as exc:
+                        raise ApiError(400, f"{name}: {exc}") from exc
                     (temp / name).write_bytes(data)
                     assets.append({"name": logical, "url": f"/v1/assets/{version}/{name}",
                                    "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)})
+                try:
+                    validate_release_assets(parsed)
+                except ValueError as exc:
+                    raise ApiError(400, str(exc)) from exc
                 manifest = {"version": version, "compatibility": 1, "assets": assets}
                 (temp / "manifest.json").write_text(canonical(manifest), encoding="utf-8")
                 # Validate route dependencies before installing the immutable release directory.

@@ -76,7 +76,7 @@ public final class CollectionEngine {
         String id=prefs.getString("device_id",null);
         if(id==null){id=UUID.randomUUID().toString();prefs.edit().putString("device_id",id).apply();}
         deviceId=id;
-        store=new ObservationStore(app);windowStore=new ScanWindowStore(app);releases=new ReleaseInstaller(app);
+        store=new ObservationStore(app);windowStore=new ScanWindowStore(app);releases=ReleaseInstaller.get(app);
         locations=(LocationManager)app.getSystemService(Context.LOCATION_SERVICE);
         WindowManager windows=(WindowManager)app.getSystemService(Context.WINDOW_SERVICE);
         heading=new HeadingTracker(app,v->{headingState=v;long at=generation;
@@ -140,7 +140,7 @@ public final class CollectionEngine {
             PowerManager power=(PowerManager)context.getSystemService(Context.POWER_SERVICE);
             wakeLock=power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"SensorAE:collection");
             wakeLock.setReferenceCounted(false);wakeLock.acquire();
-            if(guidance)releases.pinForGuidance();
+            if(guidance)releases.setGuidanceActive(this, true);
             if (!ownedByRoute()) {
                 prefs.edit().putString("last_session",guidance&&!consent?null:sessionId)
                     .putString("gps_session",recording==null?null:sessionId)
@@ -257,7 +257,7 @@ public final class CollectionEngine {
         stopScan();
         if(bluetoothReceiverRegistered){context.unregisterReceiver(bluetoothState);bluetoothReceiverRegistered=false;}
         if(locations!=null&&locationListener!=null)try{locations.removeUpdates(locationListener);}catch(SecurityException ignored){}
-        locationListener=null;latestLocation=null;recording=null;heading.stop();releases.unpin();
+        locationListener=null;latestLocation=null;recording=null;heading.stop();releases.setGuidanceActive(this, false);
         if(wakeLock!=null&&wakeLock.isHeld())wakeLock.release();wakeLock=null;
         if(wasRunning){note("수집 중지 · 저장된 관측과 미전송 대기열은 유지됩니다.");if(onStopped!=null)onStopped.run();}
     }

@@ -195,3 +195,5 @@ API 로직 시험은 실제 임시 SQLite/파일을 사용합니다. HTTP 처리
 ## 데이터 파일
 
 `--data` 폴더 아래 sensor.db와 releases가 생성됩니다. observations, batches, candidates, reviews, releases, settings, deployment_history 테이블을 사용합니다. 원시 관측은 가명 기기 ID로 저장하지만 GPS·MAC·후보 설명 등은 여전히 민감할 수 있으므로 팀의 수집 동의와 보관 정책에 맞게 운영하세요. 앱 키/관리자 키 자체를 DB 레코드에 넣지 않습니다.
+
+RF-65 발행 검사는 복사할 파일 내용으로 그래프 양 끝과 목적지의 노드 참조, 세 지도 파일의 버전 일치, 모델의 센서 순서와 각 RSSI 배열의 길이를 확인합니다. 위반하면 HTTP 400을 반환하고 기존 배포 버전과 후보 상태를 유지합니다.

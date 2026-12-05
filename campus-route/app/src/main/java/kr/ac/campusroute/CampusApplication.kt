@@ -8,7 +8,7 @@ import kr.ac.campusroute.data.repository.loadBundle
 import java.io.File
 
 class CampusApplication : Application(), ReleaseInstaller.BundleValidator {
-    val releases by lazy { ReleaseInstaller(this) }
+    val releases by lazy { ReleaseInstaller.get(this) }
 
     override fun validateBundle(directory: File) {
         loadBundle(directory, installerNames = true)
