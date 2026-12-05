@@ -20,6 +20,10 @@ public final class CollectionService extends Service {
         engine.onStopped=()->{stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();};
     }
     @Override public int onStartCommand(Intent intent,int flags,int startId){
+        if (engine.ownedByRoute()) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         if(intent==null||!START.equals(intent.getAction())){
             engine.stop();stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();return START_NOT_STICKY;
         }
@@ -50,7 +54,7 @@ public final class CollectionService extends Service {
     }
     @Override public IBinder onBind(Intent intent){return null;}
     @Override public void onDestroy(){
-        engine.onStopped=null;engine.stop();stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();
+        engine.onStopped=null;if (!engine.ownedByRoute()) engine.stop();stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();
     }
     @Override public void onTimeout(int startId,int fgsType){
         engine.note("시스템이 수집 서비스를 종료했습니다. 앱에서 다시 시작하세요.");

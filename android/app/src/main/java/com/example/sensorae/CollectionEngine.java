@@ -15,12 +15,12 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Process-owned collection state. Never retains an Activity or a View.
- * Hardware collection is started/stopped exclusively by CollectionService.
+ * The lab service and the consented route recorder have exclusive session ownership.
  * Main-thread hardware callbacks; ordered disk writes and independent network/inference workers.
  */
-final class CollectionEngine {
+public final class CollectionEngine {
     private static CollectionEngine instance;
-    static synchronized CollectionEngine get(Context context) {
+    public static synchronized CollectionEngine get(Context context) {
         if(instance==null)instance=new CollectionEngine(context.getApplicationContext());
         return instance;
     }
@@ -86,6 +86,29 @@ final class CollectionEngine {
         bridge.setPositionSink(value->main.post(()->recordPosition(value)));
     }
 
+    private String routeOwner;
+
+    /** Called on the main thread by the GPS recording service after explicit BLE consent. */
+    public boolean startRouteBle(String id, long consentAt) {
+        if (running || id == null || id.isEmpty()) return false;
+        routeOwner = id;
+        try {
+            start("guidance", true, consentAt, "", 0);
+            if (scanCallback != null) return true;
+        } catch (RuntimeException error) { note("안내 BLE 시작 실패 · " + safe(error)); }
+        stopRouteBle(id);
+        return false;
+    }
+
+    public void stopRouteBle(String id) {
+        if (id != null && id.equals(routeOwner)) {
+            routeOwner = null;
+            if (running) stop();
+        }
+    }
+
+    boolean ownedByRoute() { return routeOwner != null; }
+
     void start(String requestedMode,boolean consent,long consentAt,String reference,double fixedCorrection) {
         if(running)return; // Repeated starts must not create a second scanner or session.
         if(!Arrays.asList("guidance","collection","evaluation").contains(requestedMode))throw new IllegalArgumentException("Unknown mode");
@@ -102,8 +125,8 @@ final class CollectionEngine {
         }
         activeMode=requestedMode;sessionConsent=consent;referencePoint=reference;correction=fixedCorrection;
         if (guidance && consent && consentAt<=0) throw new IllegalArgumentException("이번 세션의 기록 동의를 확인하세요.");
-        recording=guidance && consent ? new GuidanceRecording(consentAt, SystemClock.elapsedRealtimeNanos()) : null;
-        sessionId=UUID.randomUUID().toString();
+        recording=guidance && consent && !ownedByRoute() ? new GuidanceRecording(consentAt, SystemClock.elapsedRealtimeNanos()) : null;
+        sessionId=ownedByRoute() ? routeOwner : UUID.randomUUID().toString();
         received=0;gpsRequests=0;lastReceivedNs=0;perSensor.clear();latestLocation=null;headingState=null;
         running=true;long current=++generation;
         inference.execute(()->{if(running&&current==generation)bridge.clear();});
@@ -118,10 +141,12 @@ final class CollectionEngine {
             wakeLock=power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"SensorAE:collection");
             wakeLock.setReferenceCounted(false);wakeLock.acquire();
             if(guidance)releases.pinForGuidance();
-            prefs.edit().putString("last_session",guidance&&!consent?null:sessionId)
-                .putString("gps_session",recording==null?null:sessionId)
-                .putString("recorded_bundle",recording==null?null:releases.currentVersion()).apply();
-            requestGps();
+            if (!ownedByRoute()) {
+                prefs.edit().putString("last_session",guidance&&!consent?null:sessionId)
+                    .putString("gps_session",recording==null?null:sessionId)
+                    .putString("recorded_bundle",recording==null?null:releases.currentVersion()).apply();
+                requestGps();
+            }
             heading.start(correction);
             if(scanner!=null) {
                 try { startScan(); main.postDelayed(refreshScan,240_000); }
@@ -151,7 +176,14 @@ final class CollectionEngine {
     }
     private void stopScan() {
         ScanCallback previous=scanCallback;scanCallback=null;
-        if(scanner!=null&&previous!=null)try{scanner.stopScan(previous);}catch(RuntimeException ignored){}
+        if (scanner == null || previous == null) return;
+        try {
+            scanner.stopScan(previous);
+        } catch (SecurityException revoked) {
+            note("BLE 권한이 해제되어 스캔 종료 요청을 보낼 수 없습니다.");
+        } catch (IllegalStateException unavailable) {
+            note("Bluetooth가 꺼져 스캔을 종료했습니다.");
+        }
     }
     // Refresh before the long-running scan timeout; never restart on every missing packet.
     private final Runnable refreshScan=new Runnable(){public void run(){

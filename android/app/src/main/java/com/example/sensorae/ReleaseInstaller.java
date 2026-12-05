@@ -20,6 +20,10 @@ public final class ReleaseInstaller {
     private static final int MAX_MANIFEST_BYTES = 256 * 1024;
     private static final Set<String> REQUIRED = Collections.unmodifiableSet(new HashSet<>(
             Arrays.asList("map", "graph", "destinations", "model")));
+    public interface BundleValidator {
+        void validateBundle(File directory) throws IOException;
+    }
+    private final BundleValidator validator;
     private final File root;
     private final AtomicFile pointer;
     private final Gson gson = new Gson();
@@ -27,6 +31,8 @@ public final class ReleaseInstaller {
     private String guidanceVersion;
 
     public ReleaseInstaller(Context context) {
+        Context app = context.getApplicationContext();
+        validator = app instanceof BundleValidator ? (BundleValidator) app : null;
         root = new File(context.getApplicationContext().getFilesDir(), "releases");
         pointer = new AtomicFile(new File(root, "active.json"));
     }
@@ -53,6 +59,7 @@ public final class ReleaseInstaller {
                 File destination = new File(staging, asset.get("name").getAsString());
                 download(uri, destination, asset.get("size").getAsLong(), asset.get("sha256").getAsString());
             }
+            if (validator != null) validator.validateBundle(staging);
             writeAndSync(new File(staging, "manifest.json"), bytes);
             synchronized (this) {
                 // A guidance session may have started while the network request was in progress.
@@ -184,7 +191,7 @@ public final class ReleaseInstaller {
             output.getFD().sync();
         } finally { connection.disconnect(); }
     }
-    private static void verifyInstalled(File directory, JsonObject manifest) throws IOException {
+    private void verifyInstalled(File directory, JsonObject manifest) throws IOException {
         validateManifest(manifest);
         for (JsonElement element : manifest.getAsJsonArray("assets")) {
             JsonObject asset = element.getAsJsonObject(); File file = new File(directory, asset.get("name").getAsString());
@@ -196,6 +203,7 @@ public final class ReleaseInstaller {
             }
             if (!hex(digest.digest()).equalsIgnoreCase(asset.get("sha256").getAsString())) throw new IOException("Installed asset hash mismatch");
         }
+        if (validator != null) validator.validateBundle(directory);
     }
     private static MessageDigest sha256() {
         try { return MessageDigest.getInstance("SHA-256"); }

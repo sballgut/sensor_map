@@ -73,7 +73,7 @@ public final class MainActivity extends Activity {
         ScrollView scroll=new ScrollView(this);LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);int padding=(int)(16*getResources().getDisplayMetrics().density);box.setPadding(padding,padding,padding,padding);scroll.addView(box);
         screens.addView(scroll,new ViewGroup.LayoutParams(-1,-1));setContentView(screens);
         if(Build.VERSION.SDK_INT>=30){screens.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());v.setPadding(bars.left,bars.top,bars.right,bars.bottom);return insets;});screens.requestApplyInsets();}
-        button(box,"← 목적지 검색으로",()->{((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(screens.getWindowToken(),0);screens.setDisplayedChild(0);});
+        button(box,"← 목적지 검색으로",()->{((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(screens.getWindowToken(),0);if(getIntent().getBooleanExtra("campus_home",false)) finish(); else screens.setDisplayedChild(0);});
         TextView title=new TextView(this);title.setText("Sensor A·E · 수집 실험실");title.setTextSize(25);box.addView(title);
         TextView intro=new TextView(this);intro.setText("안내에서는 현재 위치를 사용합니다. 이동 기록에 동의하면 화면을 꺼도 GPS 경로와 주변 BLE 관측을 저장합니다.");box.addView(intro);
         mode=new Spinner(this);mode.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"안내 · GPS","수집 · GPS 라벨","평가 · GPS 라벨"}));box.addView(mode);
@@ -143,6 +143,7 @@ public final class MainActivity extends Activity {
     }
     private void stop(){
         replaying=false;generation++;
+        if (engine.ownedByRoute()) { note("안내 화면에서 이동 기록을 종료하세요."); return; }
         engine.stop();stopService(new Intent(this,CollectionService.class));
         updateControls();
     }
@@ -173,7 +174,9 @@ public final class MainActivity extends Activity {
             io.execute(()->{
                 try {
                     if(!ReleaseInstaller.safeVersion(bundle))throw new IOException("기록 당시 설치된 지도 묶음이 없습니다.");
-                    File file=new File(new File(new File(getFilesDir(),"releases"),bundle),"destinations.json");
+                    File release=new File(new File(getFilesDir(),"releases"),bundle);
+                    File file=new File(release,"destinations.json");
+                    if (!file.exists()) file=new File(release,"destinations");
                     try (Reader reader=new InputStreamReader(new FileInputStream(file),java.nio.charset.StandardCharsets.UTF_8)){
                         com.google.gson.JsonObject catalog=com.google.gson.JsonParser.parseReader(reader).getAsJsonObject();
                         String version=catalog.get("version").getAsString();

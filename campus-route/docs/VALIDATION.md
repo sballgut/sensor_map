@@ -275,3 +275,9 @@ Kotlin 파일의 기준 디렉터리는 `app/src/main/java/kr/ac/campusroute/`�
 2026-12-02 위치 혼용·문구 정리: GPS/네트워크 유효 후보의 정확도+나이 점수 선택과 동률 GPS 규칙 적용. 혼용 선택·복귀·정확도·동률 테스트 추가/갱신. testDebugUnitTest/assembleDebug/lintDebug --offline 및 diff 검사 통과. 실제 실내외 위치 전환/보행 정확도는 미검증. 오래된 위치는 문구만 숨기고 회색·진행 중지는 유지. 푸시 없음.
 
 2026-12-02 토큰 팝업: 인라인 입력을 토큰 설정 버튼/대화상자로 변경. 초안 취소 시 미적용, 저장 선택/실행 중만 사용/삭제 지원, 토큰 없음 시 서버 작업 대신 팝업 표시. testDebugUnitTest/assembleDebug/lintDebug --offline 및 diff 검사 통과. 기기 연결 없음으로 설치·실기기 팝업 확인 미수행. 푸시 없음.
+
+## 2026-12-05 A·E 통합 APK
+
+- `:app:testDebugUnitTest` 단위 테스트 325개 통과. A·E 설치 파일명으로 지도 묶음을 읽고 잘못된 목적지 참조를 거부하는 사례를 포함한다.
+- `:app:assembleDebug` 및 APK 서명 검증 통과. 패키지는 `kr.ac.campusroute`이며 홈 액티비티, A·E 실험실, BLE 수집 서비스, GPS 경로 기록 서비스를 APK 매니페스트에서 확인했다.
+- `:app:lintDebug` 오류 0개, 경고 29개. 실제 휴대폰에서 권한 승인·거부, 화면을 끈 상태의 BLE 기록, 라즈베리파이 업로드 및 지도 업데이트는 별도 검증 대상이다.
