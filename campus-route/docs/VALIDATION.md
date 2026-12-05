@@ -1,0 +1,277 @@
+# 검증 기록
+
+## 2026-12-01 C-1 기본 길 안내와 지도 묶음
+
+- testDebugUnitTest / assembleDebug / lintDebug 성공. JVM 시험 159개 통과, 실패/오류 0.
+- Python 시험 8개 통과(기존 지도 가져오기 4개 + 묶음 내보내기 4개).
+- 실제 지도의 출발·도착 12쌍 최단 거리를 별도 Python Dijkstra 값과 대조했다.
+- 내보낸 묶음을 `feature/ae-base` 서버 코드로 임시 폴더에 발행하고 읽었다. 실제 서버 발행은 하지 않았다.
+- 기기: 사용자가 앱 실행과 지도 표시를 확인했다고 알려 왔다(4.5 시점). 야외 보행 중 진행·이탈·재계산·도착은 미수행이다.
+
+## 2026-11-24 접이식 목적지 패널과 하단 탭
+
+- testDebugUnitTest / assembleDebug / lintDebug 성공.
+- API 37 에뮬레이터에 최신 APK 설치 후 홈 지우기 제거, 기본 목적지 한 행, 손잡이 위 드래그 펼침, 공유 경로 탭 이동 및 지도 복귀 확인.
+- 스크린샷: screenshots/compact-home.png, screenshots/expanded-destinations.png. 실제 Galaxy S26+ 확인은 미수행.
+- 사용자 요청으로 GitHub 푸시하지 않음.
+
+## 2026-11-18 위치 점과 방향 화살표
+
+- 사람 메시를 제거하고 흰 테두리의 파란 위치 점, 작은 삼각 방향 표시, 반투명 강조 영역을 적용했다. 2D 화살표에도 흰 테두리를 적용했다.
+- 위치 없음은 숨김, 불확실한 위치는 회색, 방향 미수신/불확실 상태는 화살표 숨김 정책 유지. 실제 수신 좌표 동기화 유지.
+- testDebugUnitTest / assembleDebug / lintDebug 성공. 79개 테스트 통과, 실패/오류 0.
+- API 37 에뮬레이터 시험 좌표로 실외 안내를 시작해 사람 제거와 점/화살표 렌더링을 확인했다. screenshots/location-dot-pointer.png. 실제 Galaxy S26+ 현장 GPS 검증은 미수행.
+
+## 2026-11-18 흰색 사람 모형 확대
+
+- 사람 모형을 발바닥 기준 1.4배 확대하고 흰색과 회색 음영으로 변경했다. 둥근 손과 높인 시점을 유지하고 방향 화살표 길이를 비례 조정했다.
+- testDebugUnitTest / assembleDebug / lintDebug 성공. 기존 79개 테스트 통과.
+- API 37 에뮬레이터의 시험 위치로 실외 경로 안내를 시작해 흰색 모형과 크기를 확인했다. screenshots/avatar-large-white.png. 실제 Galaxy S26+ 및 현장 GPS 검증은 미수행.
+
+## 2026-11-18 둥근 손 · 사람 비율 · 높은 시점
+
+- 머리/목/몸통/골반/다리/발을 이어진 사람 비율로 조정하고 팔 끝에 둥근 손을 추가했다. 남색과 실제 위치 동기화는 유지한다.
+- 안내 카메라 높이 15→19m, 전방 주시 거리 13→11m로 조정했다.
+- testDebugUnitTest / assembleDebug / lintDebug 성공, 기존 79개 테스트 통과.
+- API 37 에뮬레이터에서 실외 경로 시작 후 사람 모형, 둥근 손, 높아진 시점을 시각 확인했다. screenshots/avatar-round-hands-raised-camera.png. 실제 단말 GPU 확인은 별도다.
+
+
+## 2026-11-18 실내 출발 · 정보 블록 정리 · 둥근 아바타
+
+- 실외/실내 출발 선택, 현재 건물 검색/선택, 출구 밖 새 위치 확인 뒤 경로 계산을 연결했다. 건물 외곽 내부에서 임의 보행로로 붙이는 출발을 거부한다. 실내 경로/검증 출입구 자동 안내는 미구현이다.
+- 지도 하단 상태 문구 블록을 제거하고 필수 권한/서비스 버튼과 출처 표기를 유지했다.
+- OpenGL 둥근 남색 사람과 발밑 앵커에 연결된 방향 화살표로 변경했다. 위치 동기화 정책은 유지한다.
+- 최종 testDebugUnitTest / assembleDebug / lintDebug 성공. JVM 79개 통과(건물 외곽/실외 확인 7개 추가), 실패/오류 0개.
+- API 37 에뮬레이터에서 목적지 선택→실내 선택→NH관 선택→실외 확인 후 123학군단 인근 경로 시작, 최종 APK의 실외 출발과 아바타 화면을 확인했다. 좌표는 시험 주입값이며 실제 건물에서 걸어나온 실측이 아니다.
+- screenshots/indoor-departure.png, screenshots/rounded-avatar.png. 실제 출입구·실내 측위·Galaxy S26+ 현장 검증은 별도다.
+
+
+## 실제 위치 동기화 · Galaxy S26+ 대응
+
+- LiveLocationGate로 지도/3D/진행 입력을 통일하고 3D 좌표의 독립 보간 지연을 제거했다. 새 측위 없이 진행하지 않는다.
+- JVM 72개 통과(동기화 게이트 8개 추가), assembleDebug/lintDebug 성공.
+- 1440×3120 / 시험 밀도 560dpi / 글자 100%, 130%에서 홈·상세·3D 안내 버튼과 영역을 확인했다. 스크린샷: s26plus-home-large.png, s26plus-navigation-large.png.
+- 에뮬레이터 위치 서비스 중단 및 약 900m 좌표 점프에서 수신 대기로 바뀌고 남은 거리 602m를 유지함을 확인했다. 원래 좌표/화면 설정을 복원하고 이번에 시작한 시험 에뮬레이터를 종료했다.
+- 실제 Galaxy S26+는 연결되어 있지 않았다. One UI·실외 GPS 보행 및 센서 지연은 현장 확인 전이다.
+
+
+## 받은 공유 경로 탭
+
+- 하단 탭, 빈 목록, 파일 선택기 JSON 가져오기, 목록/상세 지도, 공유 경로 안내, 삭제 확인을 추가했다.
+- assembleDebug / testDebugUnitTest / lintDebug 성공. JVM 64개 통과(공유 경로 검증 8개 추가), 실패/오류 0개.
+- API 37 에뮬레이터에서 시험 JSON을 시스템 파일 선택기로 가져오기, 상세 표시, 시작점 근처에서 공유받은 경로 안내 시작, 앱 재설치/재시작 후 목록 유지, 삭제 후 빈 목록을 확인했다. 시험 자료는 검증 후 삭제했다. AndroidRuntime 오류 없음.
+- screenshots/shared-routes-list.png 및 shared-route-detail.png는 실제 타인 기록이 아닌 시험 자료 화면이다. 실제 서버·링크 수신 및 현장 보행 검증은 아니다.
+
+
+## 공유 경로 색상 변경
+
+- RouteOrigin.SHARED는 2D/3D에서 초록색, LOCAL은 파란색으로 표시한다. 공유 수신 기능 자체는 미연결이다.
+- assembleDebug / testDebugUnitTest / lintDebug 성공. 기존 56개 테스트 통과. 공유 수신 화면의 기기 검증은 수행하지 않았다.
+
+## 2026-11-17 D-1/D-2 실제 위치 안내 통합
+
+- d1-ui 0590c14의 Java 검색/상세창을 가져와 D-2 Compose/OpenGL 지도와 연결했다. 원본 검색 테스트 12개 유지.
+- assembleDebug / testDebugUnitTest / lintDebug --offline 성공. JVM 56개 통과: 기존 34개 + D-1 12개 + 실제 위치 경로/도착 10개. 실패/오류 0개. Lint 오류 0개, 경고 8개(버전 알림 6, 가져온 Java View의 생성자/문자열 경고 2).
+- API 37 에뮬레이터에서 검색 목록→123학군단 선택→현재 위치 출발 3D 안내 확인. 약 601m 경로에 46개 시험 위치를 순서대로 주입해 남은 거리/회전 안내 갱신과 목적지 인근 도착 메시지를 확인했다. 이 시험은 실제 현장 GPS 측정이 아니다.
+- 최종 APK 재설치 후 동일 출발 위치로 3D 안내 재실행, 위치 서비스 끄기→정확한 위치 수신 대기, 다시 켜기, 2D 지도 전환을 확인했다. 설정은 복원했다. AndroidRuntime 오류 로그 없음.
+- 화면: screenshots/d1-d2-home.png, screenshots/d1-d2-route-map.png.
+- 실제 단말 방향 센서 정확도·GPS 보행 품질·전체 접근성/작은 화면·프로세스 복원은 추가 검증이 필요하다. A/B BLE 융합·기록 공유·서버 연동 완료를 의미하지 않는다.
+
+
+
+## 2026-11-17 D-2 현재 위치 표시
+
+- CampusMapPanel에 위치 상태를 입력받도록 분리하고, 독립 앱에 포그라운드 위치 권한/Android LocationManager 어댑터를 연결했다. 기존 A/E 앱과 TeamBridge는 변경하지 않았다.
+- 최종 assembleDebug, testDebugUnitTest, lintDebug --offline 성공. JVM 34개 통과(위치 상태/좌표 변환 10개 추가), 실패 0개. Lint 오류 0개·경고 6개.
+- API 37 에뮬레이터에서 권한 전 현재 위치 없음, Android 위치 권한 승인, 주입한 개신캠퍼스 좌표 수신 후 점/정확도 반경 표시를 확인했다. 이는 에뮬레이터 시험 좌표이며 실제 휴대폰 GPS 현장 검증이 아니다.
+- 오래된 last-known 위치에 신호 공백 표시, 위치 서비스 끄기에 실시간 위치 아님 안내를 확인했다. 검증 후 위치 서비스를 다시 켜고 최종 APK를 설치했다.
+- 최신 화면: `screenshots/d2-location.png`. 위치는 메모리에서만 사용하고 저장/전송하지 않는다.
+- 실제 단말의 GPS 품질, 대략적 권한/영구 거부 전체 시나리오, 백그라운드 복귀 및 D-1/A/B 통합은 추가 검증이 필요하다. 길찾기 이동은 기존 시뮬레이션이다.
+
+아래는 이전 변경의 검증 기록이다.
+
+
+## 최신 수정: 확대 클리핑·3D 둘러보기 (2026-11-17)
+
+- 지도 컨테이너와 Canvas에 clipToBounds를 적용했다. 최대 확대에서도 검색창/하단 패널 침범이 없음을 Pixel 10 API 37 에뮬레이터에서 캡처로 확인했다.
+- 실제 OpenGL `3D 둘러보기`를 추가했다. 확대 버튼과 3D→경로 안내 전환을 실행하고 렌더링을 확인했다.
+- 건물 방향별 명암·바닥 투영 그림자·일반적인 층 구분선을 추가했다. 실측 창문/외관 모델은 아니다.
+- 먼 거리 도로 깊이 충돌을 발견해 24비트 깊이 버퍼, 카메라별 near/far 및 평면 레이어 순서로 수정했다. 수정 후 캡처에서 도로 연속 표시를 확인했다.
+- 확대 도로의 마디 모양 테두리는 전체 외곽/내부를 각각 한 레이어로 그려 수정했다.
+- JVM 24개 통과. 최종 assembleDebug/lintDebug --offline 성공, 오류 0개, 버전 알림 경고 6개.
+- APK를 테스트 에뮬레이터에 업데이트 설치했다. 앱 시작/3D 둘러보기/3D 경로 안내 확인, AndroidRuntime 오류 로그 없음.
+- 캡처: `docs/screenshots/zoom-clipping.png`, `overview-3d.png`, `navigation-3d.png`. 확대 캡처는 도로 테두리 추가 수정 전이며 클리핑 결과를 기록한 것이다.
+- 실제 휴대폰 GPU/성능, 모든 화면 크기 및 전체 경로 완주는 미검증이다.
+
+아래는 이전 변경의 검증 기록이다.
+
+
+## 최신 변경: 개신캠퍼스 실제 좌표·무채색 지도
+
+2026-11-17: OSM 원본과 SMASH-CBNU의 ODbL 건물 윤곽을 연결했다. 기본 지도는 gaesin_campus.json으로 변경했다. 2D·3D를 밝은 무채색으로 통일하고 경로/위치만 파란색으로 유지했다.
+
+- 건물 157개, 노드 1,572개, 간선 1,745개, 목적지 98개.
+- Python 데이터/경계 테스트 4개 통과. 경계를 벗어나는 간선, 가짜 목적지 연결을 검사했다.
+- JVM 테스트 24개 통과: A* 11개, 경로 재생 9개, 오목 건물 윤곽 삼각분할 4개.
+- 최종 assembleDebug / testDebugUnitTest / lintDebug --offline: BUILD SUCCESSFUL (4초).
+- Lint 오류 0개, 버전 업데이트 알림 6개.
+- 목적지는 실제 출입구가 아닌 기존 경로의 건물 인근 지점이다. GPS/BLE는 여전히 미연결이다.
+- 기기 화면 렌더링·터치·실제 보행 통행 가능 여부는 미검증이다.
+- 추가 파일: tools/import_osm.py, tools/test_import_osm.py, data/osm/*, data/smash-cbnu/*, assets/gaesin_campus.json, assets/MAP_LICENSES.txt, rendering/FootprintMesh.kt, rendering/FootprintMeshTest.kt(테스트 소스).
+
+아래는 초기 가상 지도 MVP의 이전 검증 기록이다.
+
+
+일자: 2026-11-17 (Asia/Seoul)
+
+## 환경
+
+- 초기 작업 폴더는 비어 있었음. 기존 프로젝트/사용자 코드를 덮어쓰지 않음.
+- macOS arm64, Android Studio JBR 25.0.2
+- Android SDK Platform 37.0, Build Tools 36.0.0
+- Gradle Wrapper 9.5.0, AGP 9.3.2, Kotlin/Compose compiler 2.2.10
+
+## 실제 실행 결과
+
+1. `:app:assembleDebug :app:testDebugUnitTest :app:lintDebug`: BUILD SUCCESSFUL.
+2. 회전 지점 표시 및 아이콘/백업 정책 수정 후 같은 작업을 `--offline`으로 실행: BUILD SUCCESSFUL.
+3. 구형 Android 백업 설정 추가 후 `:app:assembleDebug :app:lintDebug --offline`: BUILD SUCCESSFUL (3초).
+4. JVM 테스트: AStarTest 11개 + RoutePlaybackTest 9개 = **20개 통과**, 실패/오류/건너뜀 0개.
+5. 최종 lint: **오류 0개, 경고 6개**. 모두 Gradle/라이브러리 새 버전 알림이며, 현재 빌드한 고정 버전을 유지함.
+6. APK 생성: `app/build/outputs/apk/debug/app-debug.apk` (약 10MB), application ID `kr.ac.campusroute`, version 0.1.0, minSdk 26, targetSdk 37.
+7. `aapt dump badging`으로 패키지와 런처 Activity(`kr.ac.campusroute.MainActivity`) 확인. 위치/BLE/카메라/인터넷 권한 없음. AndroidX 내부 receiver 보호용 권한만 포함.
+
+## 단위 테스트 범위
+
+- A*: 정상/예상 최단 경로, 단절, 출발=목적, 간선 비용, 직선거리보다 저렴한 간선의 최적성, 통행 금지, 일방향, 역방향, 미등록 ID, 음수 비용 거부, 비용 갱신.
+- 재생/안내: 위치 보간, 회전 지점 진행, 도착 범위 제한, 1개 노드, 음수 진행 거리, 359→1도 각도 래핑, 각도 평활화, 직진 중간 노드 생략, 길이 0인 구간 처리.
+- KNN/융합/QR 테스트는 해당 기능이 이번 1단계 범위에 없으므로 작성하지 않음.
+
+## 수행하지 못한 검증
+
+ADB 조회 결과 연결 기기 없음. 설치된 AVD 및 시스템 이미지 없음.
+따라서 앱 설치/실행, 2D 터치, 실제 GPU의 3D 화면, 화면 회전/백그라운드 복귀, 도착 화면 전환, 비행기 모드에서의 실행은 **수동 검증 전**이다.
+오프라인 Gradle 빌드 성공은 앱의 기기 오프라인 통합 테스트와 다르다.
+README의 수동 검증 절차로 실제 기기에서 확인해야 한다.
+
+## 생성 파일
+
+- 루트: `settings.gradle.kts`, `build.gradle.kts`, `gradle.properties`, `.gitignore`, Gradle Wrapper (`gradlew`, `gradlew.bat`, `gradle/wrapper/*`), `README.md`, `AGENTS.md`
+- 로컬 환경: `local.properties` (버전 관리 제외)
+- 앱 설정: `app/build.gradle.kts`, `app/src/main/AndroidManifest.xml`
+- 리소스: `res/values/styles.xml`, `res/drawable/ic_campus_route.xml`, `res/xml/data_extraction_rules.xml`
+- 지도: `app/src/main/assets/sample_campus.json`
+- 앱 진입: `MainActivity.kt`
+- 모델/저장소: `domain/model/Campus.kt`, `data/repository/CampusRepository.kt`
+- 알고리즘: `routing/AStar.kt`, `routing/RoutePlayback.kt`
+- UI: `ui/CampusViewModel.kt`, `ui/map/HomeScreen.kt`, `ui/navigation/NavigationScreen.kt`
+- 렌더러: `rendering/CampusRenderer.kt`
+- 테스트: `app/src/test/java/kr/ac/campusroute/routing/AStarTest.kt`, `RoutePlaybackTest.kt`
+- 검증 문서: `docs/VALIDATION.md`
+
+Kotlin 파일의 기준 디렉터리는 `app/src/main/java/kr/ac/campusroute/`이며 리소스는 `app/src/main/` 아래에 있다.
+
+## 2026-11-18 지도 정보 접기·펼치기
+- 기본 펼침, 버튼으로 펼침/접힘, rememberSaveable로 화면 재생성 시 상태 보존.
+- 출처 표시와 링크도 함께 접기·펼치기. 위치 상태·권한 버튼은 펼쳤을 때 표시.
+- testDebugUnitTest: 72 tests, 0 failures, 0 errors. assembleDebug 및 lintDebug 성공.
+- 실기기 터치·화면 회전·2D/3D 전환 시 표시 확인은 미수행.
+
+
+## 2026-11-30 BLE 경로 패턴 확인
+
+- 로컬 브랜치 feature/ble-route-pattern-check. 원본 ae-base a707789에서 SensorIdentity와 BLE 스캔 방식을 가져와 독립 어댑터로 연결했다.
+- ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --offline 성공. 단위 테스트 89개 실패/오류 0. BLE 신규 테스트 10개: 연속 확인, 단일 센서, 위치 없음, 구간 모호성, 다른 구간, 자료 없는 구간, 순서 역행/점프, 오래된/중복/지연 패킷, 별칭 식별, 거리 제한.
+- 비중첩 창 경계 보완 중 테스트 입력이 이전 창 종료 시각과 같아 실패한 항목을 다음 창 시각으로 수정하고 전체 필수 검증 재통과했다.
+- git diff --check 통과. 지도·경로 데이터와 A*는 변경하지 않았다. 추가된 데이터는 별도 BLE 비교 asset이며 지도 가져오기 스크립트는 실행하지 않았다.
+- adb devices에 연결 기기가 없어 실제 BLE·권한 화면·보행·Galaxy S26+ 레이아웃 검증은 수행하지 못했다. 빌드 성공은 현장 수신 성공이나 경로 확인 정확도 검증이 아니다.
+- APK: app/build/outputs/apk/debug/app-debug.apk. 구체적인 동작·출처·한계는 BLE_ROUTE_PATTERNS.md 참조.
+- 사용자 지시에 따라 GitHub push는 수행하지 않는다.
+
+## 2026-12-01 GPS 우선·네트워크 대체
+
+- testDebugUnitTest / assembleDebug / lintDebug --offline 성공. 단위 테스트 99개 실패/오류 0.
+- 제공자별 시각 분리, 최근 network보다 GPS 우선, 5초 경계, GPS 부정확·비활성 대체, GPS 복구, 대략적 권한·미측정 정확도·미래 시각·출처 전환 점프를 검증했다.
+- GitHub 푸시는 하지 않음. work/c1-guidance 미병합. 이 수정의 현장 GPS/네트워크 전환과 실제 단말 화면 검증은 미수행.
+
+
+## 2026-12-01 C-1 + BLE 안내 통합
+
+- 브랜치 feature/c1-ble-guidance-integration. C-1 43a043f + BLE/GPS 우선 f1f49f7 통합.
+- Gradle testDebugUnitTest / assembleDebug / lintDebug 성공. 단위 테스트 183개, 실패 0, 오류 0.
+- Python unittest discover -s tools -p 'test_*.py' 8개 통과. OSM 가져오기를 임시 출력으로 실행해 캠퍼스 1,572개 지점/1,745개 간선/98개 목적지 확인. 기본 지도는 덮어쓰지 않음.
+- 처음 오프라인 빌드에서는 신규 Gson 간접 의존성 캐시가 없어 실패. 필요한 라이브러리를 내려받은 뒤 전체 검증 통과.
+- 네트워크 대체 위치의 진행·도착·기본 경로 재탐색·공유 경로 보존·오래된 위치 출발 거부 테스트 추가. BLE 10개와 위치 선택 회귀 테스트 유지.
+- 실제 기기·실외 GPS/BLE·UI 조작 검증은 이번 통합에서 미수행. 지도 묶음 서버 발행/설치 연동도 수행하지 않음.
+- 사용자 지시에 따라 GitHub push 없음.
+
+## 2026-12-01 서버 공유 경로 기록·제출·재현
+
+- 첨부 PDF 4개에서 기록·동의·서버 후보·관리자 공개·목록/상세·오프라인 재현 규칙을 확인. 실제 구현 범위와 미지원 항목은 SERVER_ROUTE_SHARING.md에 기록.
+- testDebugUnitTest / assembleDebug / lintDebug --offline 성공. 단위 테스트 194개, 실패/오류 0. lint 오류 0, 경고 16개(권장 개선 포함).
+- Python 지도/묶음 테스트 8개 통과. git diff --check 통과.
+- 실제 team04 서버 연결 및 health 정상 확인. 배포된 서버 코드·지도와 임시 DB로 제출→동일 ID 중복 제출→검토/승인→공개→상세 수신→철회/404까지 통과. 서버에서 반환한 graph 상세를 앱의 내장 지도에 적용해 지점 순서 일치 검증.
+- 운영 DB 경로 수는 0개로 유지. 운영 서버 코드·서비스·공개 데이터는 변경하지 않음. 시험 경로는 운영 서버에 공개하지 않음.
+- 이전 C-1의 왕복선 동률 문제에 직전 진행거리 기준을 추가하고 왕복 도착 회귀 테스트 통과.
+- APK 생성 완료. 실제 휴대폰의 포그라운드 서비스·권한·화면·전송 및 두 기기 사이 보행 재현은 미검증. 서버 계약 테스트는 기기 실측 검증이 아님.
+- 브랜치 feature/c1-ble-guidance-integration. 사용자 지시에 따라 GitHub push 없음.
+
+## 2026-12-01 건물 내부 공유 경로 시작·진행
+
+- 건물 내부 판정에 의한 출발 거부와 안내 진행 중단 제거. 실내 출발은 인근 보행로부터 계산하며 가상의 실내 연결선을 추가하지 않음.
+- 공유 경로 중간 시작·진행, 보행로에서 30m 넘게 떨어진 건물 내부의 접근 및 공유선 전환, 건물 선택 후 일반 출발 회귀 테스트 추가. 기존 실내 차단 테스트는 변경된 정책에 맞춰 갱신.
+- testDebugUnitTest / assembleDebug / lintDebug --offline 성공. 단위 테스트 196개 통과. git diff --check 통과. 지도 데이터 변경 없음.
+- 실제 보행 및 실내 GPS 수신 정확도는 미검증. GitHub push 없음.
+
+## 2026-12-01 길찾기 미리보기 화면
+
+- 출발/도착 헤더, 도보 예상 시간, 지도, 전체 경로 재정렬, 거리 카드, 공유 경로/안내 시작 버튼 구현. 미리보기 중 안내 미시작 및 확인 시 최신 위치 재계산, 닫기 시 계산 취소 테스트 추가.
+- testDebugUnitTest / assembleDebug / lintDebug --offline 성공. 테스트 198개 통과. 실제 폰 화면 배치 및 보행 확인은 별도 필요. GitHub push 없음.
+
+## 2026-12-01 2D/3D 공통 공유 경로 카드
+
+- 하단 가로 카드에서 기본/받은 공유 경로 선택 및 서버 경로 추가. 선택 경로에 따라 지도와 목적지·시간·거리를 갱신하며 3D 상태를 유지. 철회 경로는 제외.
+- testDebugUnitTest / assembleDebug / lintDebug --offline 및 git diff --check 통과. 테스트 198개. 실제 폰에서 카드 스크롤·3D 화면 시각 검증은 미수행. 푸시 없음.
+
+## 2026-12-01 조감 카메라와 건물 가림
+
+- 안내 카메라의 19m 근접 시점을 최소 95m/최고 지붕+45m 조감 시점으로 변경. 3D 개요 확대에도 같은 높이 하한 적용. 건물 렌더링 후 경로·위치 기호를 오버레이로 표시해 가림 방지.
+- 기본 경로 카드명을 알고리즘 탐색 경로로 변경. A* 비용·탐색 로직·위치 좌표 변경 없음.
+- testDebugUnitTest / assembleDebug / lintDebug --offline 및 git diff --check 통과. 테스트 198개. 실제 기기 시각 검증은 별도 필요. GitHub push 없음.
+
+## 2026-12-01 사용자 중심 지도 확대
+
+- 미리보기 기본 사용자 중심 확대, 핀치 확대 중심 유지, 내 위치 복귀 시 확대 복원, 3D 안내 주시점 사용자 중심 적용. 전체 경로 보기 유지.
+- testDebugUnitTest / assembleDebug / lintDebug --offline 및 git diff --check 통과. 198개 테스트. 실제 폰의 핀치/드래그 시각 검증은 미수행. GitHub push 없음.
+
+2026-12-01: 3D 전환 시 유효한 현재 위치를 중심으로 최대 확대(12배, 카메라 지붕 높이 하한 유지)한다. 3D 핀치 확대도 사용자 위치를 기준으로 하며, 드래그/전체 보기는 따라가기를 해제한다. 위치 없음·불확실 상태는 자동 중심 이동하지 않는다. 2D의 기존 조작 규칙은 유지한다.
+
+3D 사용자 중심 변경: testDebugUnitTest/assembleDebug/lintDebug 통과. 2D 복귀 시 기존 중심·확대 상태 복원. 폰 연결이 해제되어 이번 APK 설치는 실패했으며 기기 시각 검증은 미수행. 푸시 없음.
+
+## 2026-12-01 미리보기 정리 및 시작 복구
+
+- 요청한 상단/하단 문구 제거, 동일 목적지 공유 카드 필터, 둥근 카드 적용. 출처 설정은 접힌 출처 버튼과 전체 라이선스 대화상자를 제공.
+- 위치 재수신 시 미리보기 복구 및 시작 실패 시 화면 유지 테스트 추가. testDebugUnitTest/assembleDebug/lintDebug --offline 성공, 200개 테스트 통과, git diff --check 통과. 실제 폰 보행/시각 검증은 미수행. 푸시 없음.
+
+## 2026-12-01 지도에서 공유 경로 생성
+
+- 지도/길찾기 미리보기 공유 경로 만들기 버튼 및 기록 확인·제출 진입 추가. 목적지 선택 후 실제 안내 시작에 성공하면 기록 동의를 제시한다. 동의 전 기록 및 자동 전송 없음. 안내 화면 기록 버튼에도 생성 명칭 적용.
+- testDebugUnitTest/assembleDebug/lintDebug --offline 및 git diff --check 통과. 기존 200개 테스트 유지. 실제 폰 GPS 기록→서버 제출 전 과정은 미검증. 푸시 없음.
+
+2026-12-01 제출 완료 화면 닫기: RecordingStore.send의 서버 ACK 검증·저장 성공 반환 후 완료 알림과 onBack을 실행한다. 실패 시 창과 오류 유지. testDebugUnitTest/assembleDebug/lintDebug 및 git diff --check 통과. 실서버 신규 제출은 수행하지 않음. 푸시 없음.
+
+2026-12-01 공유 경로 내 기록 분리: 받은 경로/내가 기록한 경로 탭과 로컬 목록·검토·제출 연결. 서버 연결 설정 접기, 빈 기록 안내 추가. testDebugUnitTest/assembleDebug/lintDebug 및 git diff --check 통과. 실제 서버 추가 제출은 하지 않음. 푸시 없음.
+
+2026-12-01 서버 GPS 승인 자동 공개: 운영 api.py를 기준으로 승인과 polyline 등록을 단일 트랜잭션으로 처리. GPS 원본 순서 보존, 여러 segment 연결 금지, 경계/도착 30m 검증 실패 시 승인 롤백. 임시 DB에서 자동 공개·중복 방지·분할/경계 오류 롤백·철회 통과. 기존 S1-3 승인 기록은 도착지와 77.17m 차이로 공개 검사 실패하여 원본과 상태 유지. 운영 패치는 server/deployments에 보관.
+
+## 2026-12-02 C2 통합·카테고리·토큰 저장
+
+- C2 be181b2 변경을 현 작업 트리에 적용했다. 기존 미커밋 서버 패치와 검증 기록은 유지했다. GitHub push와 PR/병합 커밋 없음.
+- 하단 카드 156→104dp, 사용자 카테고리 생성/이름 변경/이동/삭제/필터, 서버별 암호화 토큰 저장/불러오기/삭제, 3D 시작·끝 기호, 임시 접근 점선과 직선 방향 UI 추가.
+- testDebugUnitTest/assembleDebug/lintDebug --offline 성공. JVM 287개, 실패/오류 0. lint 오류 0, 경고 17. Python 도구 테스트 8개 통과. git diff --check 통과.
+- 카테고리 삭제 시 다른 분류 유지/해당 경로 미분류 전환, 이름 변경 및 이동, 중복/빈 이름 거부 회귀 테스트 추가. AES-GCM 암호문 반복 생성의 IV 차이, 왕복 복호화, 다른 서버/키 및 변조 거부 테스트 추가. 테스트 토큰은 더미 문자열만 사용.
+- adb 연결 기기 없음. APK 생성 완료, 실기기 UI·Android Keystore 저장 후 앱 재실행·실외 보행·실제 서버 왕복은 미검증. 서버 운영 데이터는 이 작업에서 변경하지 않음.
+
+2026-12-02 위치 혼용·문구 정리: GPS/네트워크 유효 후보의 정확도+나이 점수 선택과 동률 GPS 규칙 적용. 혼용 선택·복귀·정확도·동률 테스트 추가/갱신. testDebugUnitTest/assembleDebug/lintDebug --offline 및 diff 검사 통과. 실제 실내외 위치 전환/보행 정확도는 미검증. 오래된 위치는 문구만 숨기고 회색·진행 중지는 유지. 푸시 없음.
+
+2026-12-02 토큰 팝업: 인라인 입력을 토큰 설정 버튼/대화상자로 변경. 초안 취소 시 미적용, 저장 선택/실행 중만 사용/삭제 지원, 토큰 없음 시 서버 작업 대신 팝업 표시. testDebugUnitTest/assembleDebug/lintDebug --offline 및 diff 검사 통과. 기기 연결 없음으로 설치·실기기 팝업 확인 미수행. 푸시 없음.

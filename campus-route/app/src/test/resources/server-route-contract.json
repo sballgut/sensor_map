@@ -1,0 +1,23 @@
+{
+  "destination_id": "way/452602259",
+  "end": [
+    36.6271587,
+    127.4614895
+  ],
+  "kind": "graph",
+  "length_m": 5.4,
+  "map_version": "gaesin-osm-2026-11-17-v1",
+  "node_ids": [
+    "6339086685",
+    "6339086686"
+  ],
+  "note": "",
+  "route_id": "r-e73a748bc0bf4e73a3ee40d4ee8b1f83",
+  "schema_version": 1,
+  "start": [
+    36.6272044,
+    127.4615095
+  ],
+  "start_label": "temporary test",
+  "title": "ISOLATED CONTRACT TEST - NOT A WALK"
+}

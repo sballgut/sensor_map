@@ -1,0 +1,137 @@
+--- api.py
++++ api.py
+@@ -292,6 +292,7 @@
+         allowed = {"submitted": {"under_review", "withdrawn"}, "under_review": {"approved", "rejected", "withdrawn"},
+                    "approved": {"withdrawn"}, "rejected": {"under_review", "withdrawn"}, "published": {"withdrawn"}, "withdrawn": set()}
+         with self.lock, self.db:
++            self.db.execute("BEGIN IMMEDIATE")
+             current = self.detail(cid)["status"]
+             if status not in allowed[current]:
+                 raise ApiError(409, "invalid candidate transition")
+@@ -301,8 +302,12 @@
+                                 "WHERE candidate_id=? AND status!='withdrawn'", (now(), reason, cid))
+             self.db.execute("INSERT INTO reviews(candidate_id,old_status,new_status,reason,actor,at_ms) VALUES(?,?,?,?,?,?)",
+                             (cid, current, status, reason, "admin", now()))
+-            return {"candidate_id": cid, "status": status,
+-                    "deployment_action_required": current == "published" and status == "withdrawn"}
++            result = {"candidate_id": cid, "status": status,
++                      "deployment_action_required": current == "published" and status == "withdrawn"}
++            payload = self.detail(cid)["payload"]
++            if status == "approved" and any(p.get("source") == "gps" for p in payload.get("position_estimates", [])):
++                result["shared_route"] = self._publish_gps(cid)
++            return result
+ 
+     def campus(self, version):
+         try:
+@@ -310,47 +315,72 @@
+         except (OSError, KeyError, ValueError, TypeError, OverflowError) as exc:
+             raise ApiError(409, "published campus map is unavailable or invalid") from exc
+ 
+-    def create_route(self, body):
+-        cid = text(body.get("candidate_id"), "candidate_id")
++    def publish_approved_gps(self, cid):
++        """Backfill an approved GPS candidate, with the same validation and deduplication."""
+         with self.lock, self.db:
+             self.db.execute("BEGIN IMMEDIATE")
+-            candidate = self.detail(cid)
+-            if candidate["status"] not in ("approved", "published"):
+-                raise ApiError(409, "candidate must be approved")
+-            prior = self.db.execute("SELECT detail FROM routes WHERE candidate_id=? AND status='active'",
+-                                    (cid,)).fetchone()
+-            if prior:
+-                route = json.loads(prior["detail"])
+-            else:
+-                kind = body.get("kind")
+-                if kind not in ("graph", "polyline"):
+-                    raise ValueError("kind must be graph or polyline")
+-                field = "node_ids" if kind == "graph" else "polyline"
+-                if ("polyline" if kind == "graph" else "node_ids") in body:
+-                    raise ValueError("supply only the geometry for the selected kind")
+-                label = text(body.get("start_label"), "start_label", 100)
+-                title = text(body.get("title", candidate["payload"].get("title")), "title", 100)
+-                dest = text(body.get("destination_id", candidate["payload"].get("destination_id")), "destination_id")
+-                note = body.get("note", "")
+-                if not isinstance(note, str) or len(note) > 2000:
+-                    raise ValueError("note must be a string up to 2000 characters")
+-                release = self.db.execute("SELECT value FROM settings WHERE key='current_release'").fetchone()
+-                if not release:
+-                    raise ApiError(409, "publish a campus map before creating a route")
+-                campus = self.campus(release[0])
+-                if kind == "graph" and text(body.get("map_version"), "map_version") != campus.version:
+-                    raise ApiError(409, "map_version differs from current map")
+-                points = body.get(field)
+-                start, end, length = campus.geometry(kind, points, dest)
+-                route = dict(route_id="r-" + uuid.uuid4().hex, kind=kind, title=title, destination_id=dest,
+-                             schema_version=1, start_label=label, start=start, end=end, length_m=length,
+-                             map_version=campus.version if kind == "graph" else None, note=note)
+-                route[field] = points
+-                stamp = now()
+-                self.db.execute("INSERT INTO routes VALUES(?,?,'active',?,?,?,NULL)",
+-                                (route["route_id"], cid, canonical(route), stamp, stamp))
+-            response = {key: route[key] for key in ("route_id","kind","start_label","start","end","length_m")}
+-            return dict(response, candidate_id=cid, status="active", created=prior is None)
++            return self._publish_gps(cid)
++
++    def _publish_gps(self, cid):
++        payload = self.detail(cid)["payload"]
++        try:
++            validate_gps_submission(payload)
++            points = payload["position_estimates"]
++            if len({p["segment"] for p in points}) != 1:
++                raise ValueError("GPS 기록이 여러 구간으로 끊겼습니다. 자동으로 연결해 공개할 수 없습니다.")
++            return self._create_route(dict(candidate_id=cid, kind="polyline",
++                title=payload["title"], destination_id=payload["destination_id"],
++                start_label="GPS 기록 시작점",
++                note="실제 GPS 이동 기록 · 관리자 승인 경로",
++                polyline=[[p["latitude"], p["longitude"]] for p in points]))
++        except (ValueError, KeyError, TypeError) as exc:
++            raise ApiError(409, "공유 경로 자동 등록 불가: " + str(exc)) from exc
++
++    def create_route(self, body):
++        with self.lock, self.db:
++            self.db.execute("BEGIN IMMEDIATE")
++            return self._create_route(body)
++
++    def _create_route(self, body):
++        cid = text(body.get("candidate_id"), "candidate_id")
++        candidate = self.detail(cid)
++        if candidate["status"] not in ("approved", "published"):
++            raise ApiError(409, "candidate must be approved")
++        prior = self.db.execute("SELECT detail FROM routes WHERE candidate_id=? AND status='active'",
++                                (cid,)).fetchone()
++        if prior:
++            route = json.loads(prior["detail"])
++        else:
++            kind = body.get("kind")
++            if kind not in ("graph", "polyline"):
++                raise ValueError("kind must be graph or polyline")
++            field = "node_ids" if kind == "graph" else "polyline"
++            if ("polyline" if kind == "graph" else "node_ids") in body:
++                raise ValueError("supply only the geometry for the selected kind")
++            label = text(body.get("start_label"), "start_label", 100)
++            title = text(body.get("title", candidate["payload"].get("title")), "title", 100)
++            dest = text(body.get("destination_id", candidate["payload"].get("destination_id")), "destination_id")
++            note = body.get("note", "")
++            if not isinstance(note, str) or len(note) > 2000:
++                raise ValueError("note must be a string up to 2000 characters")
++            release = self.db.execute("SELECT value FROM settings WHERE key='current_release'").fetchone()
++            if not release:
++                raise ApiError(409, "publish a campus map before creating a route")
++            campus = self.campus(release[0])
++            if kind == "graph" and text(body.get("map_version"), "map_version") != campus.version:
++                raise ApiError(409, "map_version differs from current map")
++            points = body.get(field)
++            start, end, length = campus.geometry(kind, points, dest)
++            route = dict(route_id="r-" + uuid.uuid4().hex, kind=kind, title=title, destination_id=dest,
++                         schema_version=1, start_label=label, start=start, end=end, length_m=length,
++                         map_version=campus.version if kind == "graph" else None, note=note)
++            route[field] = points
++            stamp = now()
++            self.db.execute("INSERT INTO routes VALUES(?,?,'active',?,?,?,NULL)",
++                            (route["route_id"], cid, canonical(route), stamp, stamp))
++        response = {key: route[key] for key in ("route_id","kind","start_label","start","end","length_m")}
++        return dict(response, candidate_id=cid, status="active", created=prior is None)
++
+ 
+     def route_list(self):
+         with self.lock:
