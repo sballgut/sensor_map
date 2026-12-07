@@ -6,6 +6,8 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -86,26 +88,26 @@ fun BleRoutePanel(model: CampusViewModel, state: CampusState) {
             checker.reset(); evidence = PatternResult(PatternVerdict.UNKNOWN, "현재 구간 위치 확인 대기")
         }
     }
-    Surface(tonalElevation = 1.dp) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+    Surface(color=MaterialTheme.colorScheme.surface) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),verticalAlignment=Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("BLE 경로 확인 · 시험", style = MaterialTheme.typography.labelMedium)
-                Text(if (enabled) evidence.message else radio, style = MaterialTheme.typography.bodySmall,
+                Text(if (enabled) evidence.message else radio, style = MaterialTheme.typography.labelSmall,
                     color = if (evidence.verdict == PatternVerdict.DIFFERENT && enabled) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
             }
             TextButton(onClick = { details = true }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("상세") }
-            TextButton(enabled = !state.arrived && loaded.isSuccess, onClick = {
+            FilledTonalButton(shape=RoundedCornerShape(14.dp),enabled = !state.arrived && loaded.isSuccess, onClick = {
                 if (enabled) { enabled = false; checker.reset() } else consent = true
             }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(if (enabled) "끄기" else "켜기") }
         }
     }
-    if (consent) AlertDialog(onDismissRequest = { consent = false }, title = { Text("BLE 경로 확인 켜기") },
+    if (consent) AlertDialog(shape=RoundedCornerShape(24.dp),containerColor=MaterialTheme.colorScheme.surface,onDismissRequest = { consent = false }, title = { Text("BLE 경로 확인 켜기") },
         text = { Text("안내 화면이 켜져 있는 동안 주변 센서 ID와 신호 세기를 받아 기존 수집 패턴과 비교합니다. 수신 기록은 메모리에서만 처리하며 화면을 벗어나거나 끄면 삭제합니다. 서버 전송은 없습니다.\n\n기존 데이터의 GPS 출처가 확인되지 않아 시험 기능으로 제공합니다. 패턴 일치가 실제 통과나 올바른 길을 보장하지 않으며, 이동·도착 안내는 GPS를 따릅니다.") },
         confirmButton = { TextButton(onClick = {
             consent = false
             if (feed.permitted()) enabled = true else launcher.launch(BleSignalFeed.permissions())
         }) { Text("동의하고 시작") } }, dismissButton = { TextButton(onClick = { consent = false }) { Text("취소") } })
-    if (details) AlertDialog(onDismissRequest = { details = false }, title = { Text("BLE 경로 패턴") },
+    if (details) AlertDialog(shape=RoundedCornerShape(24.dp),containerColor=MaterialTheme.colorScheme.surface,onDismissRequest = { details = false }, title = { Text("BLE 경로 패턴") },
         text = { Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
             Text(radio)
             Text(evidence.message)

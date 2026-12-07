@@ -5,6 +5,10 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import kr.ac.campusroute.domain.model.*
@@ -34,7 +38,7 @@ fun RouteExchangeScreen(model: CampusViewModel,state: CampusState,onBack:()->Uni
     val records=remember { RecordingStore(context) }
     val shared=remember { SharedRouteStore(context,model.campus) }
     val scope=rememberCoroutineScope()
-    var showConnection by remember { mutableStateOf(!recordsOnly) }
+    var showConnection by remember { mutableStateOf(false) }
     var server by remember { mutableStateOf(settings.getString("url","http://100.105.34.119:8080")!!) }
     val tokenStore=remember { ServerTokenStore(context) }
     var token by remember { mutableStateOf("") }
@@ -84,52 +88,74 @@ fun RouteExchangeScreen(model: CampusViewModel,state: CampusState,onBack:()->Uni
         settings.edit().putString("url",c.base).apply();RouteServerSession.server=c.base;RouteServerSession.token=token
         return c
     }
-    Column(Modifier.fillMaxSize().padding(horizontal=12.dp)) {
-        if(!recordsOnly) Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-            TextButton(onClick=onBack,enabled=!busy) { Text("저장한 공유 경로") }
-            Text("서버 · 내 기록",Modifier.padding(top=12.dp),style=MaterialTheme.typography.titleMedium)
+    val entries=catalog?.routes.orEmpty().map { it.searchEntry() }
+    val here=remember(state.location) { model.validPosition() }
+    val list=searchRoutes(entries,destinationFilter,query,here)
+    LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(start=18.dp,end=18.dp,bottom=16.dp),
+        verticalArrangement=Arrangement.spacedBy(12.dp)) {
+        item(key="controls") {
+        Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        if(!recordsOnly) Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+            Text("서버 · 내 기록",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+            TextButton(onClick=onBack,enabled=!busy) { Text("‹ 저장한 공유 경로",style=MaterialTheme.typography.labelMedium) }
         }
-        if(recordsOnly) TextButton(onClick={showConnection=!showConnection}) { Text(if(showConnection) "서버 연결 설정 접기" else "제출할 서버 연결 설정") }
-        if(showConnection) {
-        OutlinedTextField(server,{token="";server=it},label={Text("팀 서버 주소")},singleLine=true,enabled=!busy,modifier=Modifier.fillMaxWidth())
-        TextButton(enabled=!busy,onClick={openTokenDialog()}) {
-            Text(if(token.isBlank()) "토큰 설정" else "토큰 설정 · 입력됨")
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+            TextButton(onClick={showConnection=!showConnection}) { Text(if(showConnection) "서버 설정 접기 ⌃" else "서버 설정 ⌄") }
+            TextButton(enabled=!busy,onClick={openTokenDialog()}) { Text(if(token.isBlank()) "토큰 설정" else "토큰 설정 · 입력됨",style=MaterialTheme.typography.labelMedium) }
         }
-        tokenNotice?.let { Text(it,style=MaterialTheme.typography.bodySmall) }
-        Text("휴대폰도 Tailscale 연결이 필요합니다. 관리자 토큰은 넣지 마세요.",style=MaterialTheme.typography.bodySmall)
+        if(showConnection) Surface(shape=RoundedCornerShape(24.dp),color=MaterialTheme.colorScheme.surface) {
+            Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+                    Text("팀 서버 주소",style=MaterialTheme.typography.labelLarge,fontWeight=FontWeight.Bold)
+                    TextButton(enabled=!busy,onClick={openTokenDialog()}) { Text(if(token.isBlank()) "토큰 설정" else "토큰 설정 · 입력됨",style=MaterialTheme.typography.labelMedium) }
+                }
+                TextField(server,{token="";server=it},singleLine=true,enabled=!busy,modifier=Modifier.fillMaxWidth(),
+                    shape=RoundedCornerShape(16.dp),textStyle=MaterialTheme.typography.bodyMedium,
+                    colors=TextFieldDefaults.colors(focusedContainerColor=MaterialTheme.colorScheme.background,
+                        unfocusedContainerColor=MaterialTheme.colorScheme.background,
+                        focusedIndicatorColor=Color.Transparent,unfocusedIndicatorColor=Color.Transparent,disabledIndicatorColor=Color.Transparent))
+                tokenNotice?.let { Text(it,style=MaterialTheme.typography.bodySmall) }
+                Text("휴대폰도 Tailscale 연결이 필요합니다. 관리자 토큰은 넣지 마세요.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
-        if(!recordsOnly) Row {
-            TextButton(onClick={tab=0},enabled=!busy) { Text("서버 경로") }
-            TextButton(onClick={tab=1;rows=records.all()},enabled=!busy) { Text("내 이동 기록") }
+        if(!recordsOnly) Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+            FilterChip(selected=tab==0,onClick={tab=0},enabled=!busy,label={Text("서버 경로",style=MaterialTheme.typography.labelMedium)},shape=RoundedCornerShape(24.dp),border=null)
+            TextButton(onClick={tab=1;rows=records.all()},enabled=!busy) { Text("내 이동 기록",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant) }
+            Spacer(Modifier.weight(1f))
             TextButton(enabled=!busy,onClick={if(ready()) operation {
                 try {
                     val c=client();val value=withContext(Dispatchers.IO) { c.catalog() }
                     withContext(Dispatchers.IO) { shared.markWithdrawn(value.withdrawn) }
-                    catalog=value;message="공개 경로 ${value.routes.size}개 · 철회 상태 갱신됨"
+                    catalog=value;showConnection=false;message="공개 경로 ${value.routes.size}개 · 철회 상태 갱신됨"
                 } catch(e: CancellationException) { throw e }
                 catch(e: Exception) {
                     // A list from an earlier fetch is not kept once the server cannot be read: its rows are not on the phone.
                     catalog=null
                     throw IllegalStateException((if(e is java.io.IOException) "팀 서버에 연결할 수 없습니다." else e.message ?: "목록을 받지 못했습니다.")+OFFLINE_HINT)
                 }
-            }}) { Text("목록 새로고침") }
+            }}) { Text("↻ 목록 새로고침",style=MaterialTheme.typography.labelMedium) }
         }
         if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         message?.let { Text(it,style=MaterialTheme.typography.bodySmall) }
+        }
+        }
         if(tab==0) {
             // The search rules of the server list: destination by exact ID, a word in the name or the start label,
             // nearest start first with a valid position and by name without one. Nothing of this is sent to the server.
-            val entries=catalog?.routes.orEmpty().map { it.searchEntry() }
-            RouteSearchControls(query,{query=it},destinationFilter,destinationFilter?.let(model.campus::destinationLabel),
-                destinationChoices(entries,model.campus::destinationLabel),{destinationFilter=it})
-            val here=remember(state.location) { model.validPosition() }
-            val list=searchRoutes(entries,destinationFilter,query,here)
-            if(catalog==null) Text("서버 목록을 받아 원하는 경로를 기기에 저장하세요. 저장 후에는 오프라인으로 안내할 수 있습니다. 서버에 연결되지 않으면 이미 저장한 경로만 쓸 수 있습니다.",Modifier.padding(12.dp))
-            else if(list.isEmpty()) Text("조건에 맞는 경로 없음",Modifier.padding(12.dp))
-            LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                items(list,key={it.item.id}) { hit ->
+            item(key="search") { RouteSearchControls(query,{query=it},destinationFilter,destinationFilter?.let(model.campus::destinationLabel),
+                destinationChoices(entries,model.campus::destinationLabel),{destinationFilter=it}) }
+            if(catalog==null) item(key="offline") { Surface(shape=RoundedCornerShape(24.dp),color=MaterialTheme.colorScheme.surface) {
+                Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                    Text("저장하면 오프라인에서도",style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.Bold)
+                    Text("서버 목록을 받아 원하는 경로를 기기에 저장하세요. 저장 후에는 오프라인으로 안내할 수 있습니다. 서버에 연결되지 않으면 이미 저장한 경로만 쓸 수 있습니다.",
+                        style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            }
+            else if(list.isEmpty()) item(key="empty") { Text("조건에 맞는 경로 없음",Modifier.padding(12.dp)) }
+                items(list,key={"route:"+it.item.id}) { hit ->
                     val r=hit.item
-                    Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
+                    Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(24.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)) { Column(Modifier.padding(20.dp)) {
                         Text(r.title,style=MaterialTheme.typography.titleMedium)
                         Text("${r.startLabel} → ${model.campus.destinationLabel(r.destinationId)}")
                         Text("${r.length.roundToInt()}m · ${if(r.kind=="polyline") "샛길 포함" else "지도 보행로"}"+(hit.distanceMetres?.let { " · 출발점까지 ${it.roundToInt()}m" } ?: ""))
@@ -151,15 +177,15 @@ fun RouteExchangeScreen(model: CampusViewModel,state: CampusState,onBack:()->Uni
                         }}) { Text(if(compatible) "받아서 저장" else "지도 묶음 업데이트 필요") }
                     } }
                 }
-            }
         } else {
+            item(key="record-info") { Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
             if(rows.isEmpty()) Text("아직 저장한 경로가 없어요. 지도에서 공유 경로 만들기로 기록한 뒤 종료하면 여기에 표시됩니다.",Modifier.padding(vertical=16.dp))
             Text("실제 GPS 이동 기록만 제출합니다. 서버 접수와 관리자 공개는 별개입니다.",style=MaterialTheme.typography.bodySmall)
-            LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                items(rows,key={it["body"].asJsonObject["client_submission_id"].asString}) { row ->
+            } }
+                items(rows,key={"record:"+it["body"].asJsonObject["client_submission_id"].asString}) { row ->
                     val body=row["body"].asJsonObject;val id=body["client_submission_id"].asString
                     val status=row["state"].asString
-                    Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
+                    Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(24.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)) { Column(Modifier.padding(20.dp)) {
                         Text(body["title"].asString,style=MaterialTheme.typography.titleMedium)
                         val label=when(status) { "recording" -> if(active==id) "기록 중" else "중단된 기록"; "submitted" -> "서버 제출됨 · ${row["status"]?.asString ?: "공개 대기"}"; "unknown" -> "응답 미확인 · 같은 내용으로 재전송 가능"; "rejected" -> "서버 형식 거부"; "queued" -> "제출 대기"; else -> "기기에 보관 중" }
                         Text("GPS ${body.getAsJsonArray("position_estimates").size()}점 · $label")
@@ -176,7 +202,6 @@ fun RouteExchangeScreen(model: CampusViewModel,state: CampusState,onBack:()->Uni
                         }
                     } }
                 }
-            }
         }
     }
     submitting?.let { row ->

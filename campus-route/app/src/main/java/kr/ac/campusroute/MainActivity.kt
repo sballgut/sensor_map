@@ -85,13 +85,10 @@ class MainActivity : ComponentActivity() {
                     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                         if(myRecords) kr.ac.campusroute.ui.shared.RouteExchangeScreen(model,state,
                             onBack={myRecords=false},onSaved={myRecords=false;tab=1},initiallyRecords=true)
-                        else if (state.navigating) Column(Modifier.fillMaxSize()) {
-                            Box(Modifier.weight(1f).fillMaxWidth()) {
-                                if (!state.mapPreview) NavigationScreen(model, state, displayLocation.headingDegrees)
-                                else HomeScreen(model, state, displayLocation)
-                            }
-                            RouteRecordBar(model, state,creatingRoute) { creatingRoute=false }
-                            BleRoutePanel(model, state)
+                        else if (state.navigating) NavigationScreen(model,state,displayLocation) {
+                            RouteRecordBar(model,state,creatingRoute) { creatingRoute=false }
+                            HorizontalDivider(Modifier.padding(horizontal=12.dp))
+                            BleRoutePanel(model,state)
                         }
                         else if (state.departureDialog) kr.ac.campusroute.ui.map.RoutePreviewScreen(model,state,displayLocation)
                         else if (searching) DestinationSearchScreen(model, onBack={ searching=false;creatingRoute=false }, onSelected={

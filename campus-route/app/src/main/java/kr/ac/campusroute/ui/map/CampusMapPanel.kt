@@ -43,7 +43,8 @@ fun CampusMapPanel(
     onDestinationSelected: (String) -> Unit,
     onRequestLocation: () -> Unit, onOpenLocationSettings: () -> Unit,
     permissionDenied: Boolean = false, headingDegrees: Double? = null, initiallyFollowing: Boolean = true,
-    initially3d: Boolean = false, on3dChanged: (Boolean) -> Unit = {}
+    initially3d: Boolean = false, on3dChanged: (Boolean) -> Unit = {},
+    bottomOverlayInset: androidx.compose.ui.unit.Dp = 0.dp, showControls: Boolean = true
 ) {
     var show3d by remember { mutableStateOf(initially3d) }
     val previewPoints=if(!initiallyFollowing) route?.nodes?.map { it.position }.orEmpty() else emptyList()
@@ -86,7 +87,7 @@ fun CampusMapPanel(
         val statusLimit=maxHeight*.38f
         if (show3d) CampusOverview(campus,route,current,selectedDestinationId,center,zoom,pan,transform,fix?.accuracyMetres,location.canFollow,headingDegrees)
         else CampusMap(campus,route,current,fix?.accuracyMetres,location.canFollow,selectedDestinationId,center,zoom,pan,transform,onDestinationSelected,headingDegrees)
-        Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().horizontalScroll(rememberScrollState()).padding(6.dp), horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+        if(showControls) Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().horizontalScroll(rememberScrollState()).padding(6.dp), horizontalArrangement=Arrangement.spacedBy(4.dp)) {
             MapControl(if(show3d) "2D" else "3D", "2D/3D 전환") { show3d=!show3d; on3dChanged(show3d); pan=Offset.Zero }
             MapControl("내 위치", "내 위치 또는 위치 설정") {
                 when {
@@ -97,7 +98,7 @@ fun CampusMapPanel(
             }
             MapControl("전체", "캠퍼스 전체 보기") { center=campus.center; pan=Offset.Zero; zoom=1f; following=false }
         }
-        Column(Modifier.align(Alignment.BottomStart).padding(4.dp)) {
+        Column(Modifier.align(Alignment.BottomStart).padding(bottom=bottomOverlayInset).padding(4.dp)) {
             if(location.condition==LocationCondition.PERMISSION_REQUIRED) {
                 FilledTonalButton(onClick=if(permissionDenied) onOpenLocationSettings else onRequestLocation) { Text(if(permissionDenied) "위치 권한 설정" else "내 위치 표시 허용") }
             } else if(location.condition==LocationCondition.DISABLED) {

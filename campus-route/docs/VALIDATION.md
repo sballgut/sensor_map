@@ -275,3 +275,15 @@ Kotlin 파일의 기준 디렉터리는 `app/src/main/java/kr/ac/campusroute/`�
 2026-12-02 위치 혼용·문구 정리: GPS/네트워크 유효 후보의 정확도+나이 점수 선택과 동률 GPS 규칙 적용. 혼용 선택·복귀·정확도·동률 테스트 추가/갱신. testDebugUnitTest/assembleDebug/lintDebug --offline 및 diff 검사 통과. 실제 실내외 위치 전환/보행 정확도는 미검증. 오래된 위치는 문구만 숨기고 회색·진행 중지는 유지. 푸시 없음.
 
 2026-12-02 토큰 팝업: 인라인 입력을 토큰 설정 버튼/대화상자로 변경. 초안 취소 시 미적용, 저장 선택/실행 중만 사용/삭제 지원, 토큰 없음 시 서버 작업 대신 팝업 표시. testDebugUnitTest/assembleDebug/lintDebug --offline 및 diff 검사 통과. 기기 연결 없음으로 설치·실기기 팝업 확인 미수행. 푸시 없음.
+
+2026-12-03 공유 경로 디자인 변경: testDebugUnitTest/assembleDebug/lintDebug --offline 통과, diff 검사 통과. Pixel 10 emulator-5554에 데이터 보존 설치 성공, MainActivity 실행 Status ok 확인. 화면 조작 도구가 시간 초과되어 실제 공유 탭 배치·폰트 확대·테마 전환의 육안 검증은 미완료. 피그마 링크 로그인 화면 확인 후 제공 이미지로 구현. 네트워크 전송·권한·기록·안내 로직 변경 없음. Git 푸시하지 않음.
+
+2026-12-03 서버 화면 보완: 새 피그마 링크는 접근 가능했고 Dev Mode 업그레이드 안내를 닫아 일반 디자인 보기에서 두 프레임 확인. testDebugUnitTest/assembleDebug/lintDebug --offline 및 diff 검사 통과. 서버 통신 동작 변경 없음. 수정 화면의 실제 터치·배치 검증은 미완료. 푸시 없음.
+
+2026-12-03 목록 공간 개선: 단일 LazyColumn과 기본 접힌 연결 설정 적용. testDebugUnitTest/assembleDebug/lintDebug --offline 통과, diff 검사 통과. 실기기 스크롤·큰 글꼴 육안 검증은 미수행. 서버 API/저장 계약 변경 없음. 푸시 없음.
+
+2026-12-03 목적지 패널 드래그: 손잡이 전용 터치를 패널의 방향·스크롤 위치 기반 가로채기로 확장하고 높이 정착 애니메이션 추가. testDebugUnitTest/assembleDebug/lintDebug --offline 통과 및 diff 검사 통과. 실제 손가락 드래그·목록 맨 위 접힘·접근성 클릭 동작의 기기 확인은 미완료. 푸시 없음.
+
+2026-12-03 미리보기 카드 겹침 배치: testDebugUnitTest/assembleDebug/lintDebug --offline 및 diff 검사 통과. 피그마 경로 미리보기·도보 안내 중 프레임을 읽고 요청 범위인 미리보기 카드 배치에 반영. 2D/3D 공통 하단 배치, 지도 출처 하단 여백 적용. 실기기 시각·터치 검증은 미수행. 점선 경로 자체와 경로 계산 로직은 변경 없음. 푸시 없음.
+
+2026-12-03 추가 안내 디자인 교체: 피그마 6:2(3D 안내), 6:336(2D·BLE·기록 중), 6:4(기록 동의), 6:5(BLE 상세) 프레임 확인. 2D/3D 공통 안내 카드·하단 조작 카드, 기록/BLE 상태 표시·팝업 스타일 반영. 최종 testDebugUnitTest/assembleDebug/lintDebug --offline 통과, diff 검사 통과. Pixel 10 데이터 유지 설치 성공. 실기기 화면·2D/3D 전환 중 기록/BLE 유지의 동작 검증은 미완료. 피그마 모의 상태 문구는 실제 기능에 복사하지 않음. 푸시 없음.

@@ -25,7 +25,7 @@ fun CampusBottomTabs(selected: Int, onSelect: (Int) -> Unit) {
         Row(Modifier.selectableGroup().padding(6.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
             listOf("지도","공유 경로").forEachIndexed { index,label ->
                 val active=selected==index
-                val ink=if(active) Color(0xFF1670FF) else Color(0xFF383B39)
+                val ink=if(active) colors.primary else colors.onSurfaceVariant
                 Column(Modifier.weight(1f)
                     .background(if(active) colors.secondaryContainer else Color.Transparent,RoundedCornerShape(34.dp))
                     .selectable(selected=active,role=Role.Tab,onClick={onSelect(index)})
@@ -40,8 +40,8 @@ fun CampusBottomTabs(selected: Int, onSelect: (Int) -> Unit) {
                                 cubicTo(w*.14f,-h*.08f,w*.86f,-h*.08f,w*.86f,h*.34f)
                                 cubicTo(w*.86f,h*.48f,w*.65f,h*.72f,w*.5f,h*.95f); close()
                             }
-                            drawPath(pin,ink)
-                            drawCircle(colors.background,w*.12f,Offset(w*.5f,h*.31f))
+                            drawPath(pin,ink,style=Stroke(w*.075f,cap=StrokeCap.Round))
+                            drawCircle(ink,w*.12f,Offset(w*.5f,h*.31f),style=Stroke(w*.065f))
                         } else {
                             val route=Path().apply {
                                 moveTo(w*.19f,h*.82f); lineTo(w*.19f,h*.47f)

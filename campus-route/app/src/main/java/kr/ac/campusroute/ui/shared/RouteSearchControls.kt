@@ -1,6 +1,10 @@
 package kr.ac.campusroute.ui.shared
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.*
@@ -19,10 +23,13 @@ fun Campus.destinationLabel(id: String?): String = destinations.firstOrNull { it
 fun RouteSearchControls(query: String, onQuery: (String) -> Unit, destinationId: String?, destinationName: String?,
                         choices: List<Pair<String,String>>, onDestination: (String?) -> Unit, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
-    Column(modifier) {
-        OutlinedTextField(query,onQuery,label={Text("경로 이름·출발 위치 검색")},singleLine=true,modifier=Modifier.fillMaxWidth())
+    Column(modifier,verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        TextField(query,onQuery,placeholder={Text("경로 이름·출발 위치 검색",style=MaterialTheme.typography.bodyMedium)},singleLine=true,modifier=Modifier.fillMaxWidth(),
+            shape=RoundedCornerShape(28.dp),textStyle=MaterialTheme.typography.bodyMedium,
+            colors=TextFieldDefaults.colors(focusedContainerColor=MaterialTheme.colorScheme.surface,unfocusedContainerColor=MaterialTheme.colorScheme.surface,
+                focusedIndicatorColor=Color.Transparent,unfocusedIndicatorColor=Color.Transparent))
         Box {
-            TextButton(onClick={open=true}) { Text("목적지: "+(if(destinationId==null) "전체" else destinationName ?: destinationId)) }
+            FilledTonalButton(onClick={open=true}) { Text("목적지: "+(if(destinationId==null) "전체" else destinationName ?: destinationId)+" ⌄",style=MaterialTheme.typography.labelMedium) }
             DropdownMenu(expanded=open,onDismissRequest={open=false}) {
                 DropdownMenuItem(text={Text("전체")},onClick={onDestination(null);open=false})
                 choices.forEach { (id,name) -> DropdownMenuItem(text={Text(name)},onClick={onDestination(id);open=false}) }

@@ -3,6 +3,13 @@ package kr.ac.campusroute.ui.shared
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -22,11 +29,24 @@ import kotlin.math.roundToInt
 @Composable
 fun SharedRoutesScreen(model: CampusViewModel, state: CampusState, location: DeviceLocationBinding) {
     var section by rememberSaveable { mutableIntStateOf(0) }
-    Column(Modifier.fillMaxSize()) {
-        TabRow(selectedTabIndex=section) {
-            Tab(selected=section==0,onClick={section=0},text={Text("받은 경로")})
-            Tab(selected=section==1,onClick={section=1},text={Text("내가 기록한 경로")})
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Text("충북대 캠퍼스",Modifier.padding(horizontal=20.dp,vertical=20.dp),
+            style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+        Row(Modifier.padding(horizontal=18.dp).fillMaxWidth()
+            .background(MaterialTheme.colorScheme.secondaryContainer,RoundedCornerShape(28.dp))
+            .selectableGroup().padding(5.dp)) {
+            listOf("받은 경로","내가 기록한 경로").forEachIndexed { index,label ->
+                Box(Modifier.weight(1f)
+                    .background(if(section==index) MaterialTheme.colorScheme.surface else Color.Transparent,RoundedCornerShape(24.dp))
+                    .selectable(selected=section==index,role=Role.Tab,onClick={section=index})
+                    .heightIn(min=48.dp).padding(horizontal=8.dp,vertical=12.dp),contentAlignment=Alignment.Center) {
+                    Text(label,style=MaterialTheme.typography.labelLarge,
+                        fontWeight=if(section==index) FontWeight.Bold else FontWeight.Medium,
+                        color=if(section==index) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
         }
+        Spacer(Modifier.height(20.dp))
         Box(Modifier.weight(1f)) {
             if(section==0) ReceivedRoutesScreen(model,state,location)
             else RouteExchangeScreen(model,state,onBack={section=0},onSaved={section=0},initiallyRecords=true,recordsOnly=true)
@@ -77,41 +97,44 @@ private fun ReceivedRoutesScreen(model: CampusViewModel, state: CampusState, loc
     // Only a usable route opens; a withdrawn or unusable one stays in the list.
     val selected=routes.firstOrNull { it.key==selectedId && it.status==StoredRouteStatus.USABLE }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(16.dp),horizontalArrangement=Arrangement.SpaceBetween) {
-            Text("공유 경로",style=MaterialTheme.typography.headlineSmall)
-            TextButton(onClick={picker.launch(arrayOf("application/json","text/plain","application/octet-stream"))},enabled=!busy) { Text(if(busy) "가져오는 중…" else "파일 가져오기") }
-        }
-        TextButton(onClick={exchange=true},enabled=!busy) { Text("서버에서 경로 받기") }
-        error?.let { Text(it,Modifier.padding(horizontal=16.dp),color=MaterialTheme.colorScheme.error) }
+        val importFile = { picker.launch(arrayOf("application/json","text/plain","application/octet-stream")) }
+        error?.let { Text(it,Modifier.padding(horizontal=18.dp),color=MaterialTheme.colorScheme.error) }
         if(selected==null) {
-            if(routes.isEmpty()) Column(Modifier.padding(24.dp)) {
-                Text("아직 받은 경로가 없어요",style=MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(12.dp))
-                Text("전달받은 캠퍼스 경로 JSON 파일을 가져오면 이곳에 보관됩니다. 목록에서 선택해 초록색 경로를 확인하고 안내를 시작할 수 있어요.")
-                Spacer(Modifier.height(12.dp))
-                Text("서버에서 받은 경로도 기기에 보관됩니다. 이동 기록은 안내 화면에서 동의한 경우에만 별도로 저장합니다.",style=MaterialTheme.typography.bodySmall)
-            }
             // Stored routes are searched by the rules of the server list, so the same search works with no server.
-            RouteCategoryControls(categories,categoryFilter,{categoryFilter=it},changeCategories)
             val categorized=routes.filter { item ->
                 categoryFilter==null || if(categoryFilter==UNCATEGORIZED) categories.assignments[item.key]==null
                 else categories.assignments[item.key]==categoryFilter
             }
             val entries=categorized.mapNotNull { it.searchEntry() }
-            if(routes.isNotEmpty()) RouteSearchControls(query,{query=it},destinationFilter,destinationFilter?.let(model.campus::destinationLabel),
-                destinationChoices(entries,model.campus::destinationLabel),{destinationFilter=it},Modifier.padding(horizontal=16.dp))
             val here=remember(state.location) { model.validPosition() }
             // An entry that cannot be read has nothing to search by; it is listed last while no filter is set, so it can be removed.
             val rows=searchRoutes(entries,destinationFilter,query,here)+
                 if(query.isBlank() && destinationFilter==null) categorized.filter { it.shared==null }.map { RouteSearchHit(it,null) } else emptyList()
-            if(routes.isNotEmpty() && rows.isEmpty()) Text("조건에 맞는 경로 없음",Modifier.padding(horizontal=16.dp,vertical=8.dp))
-            LazyColumn(Modifier.weight(1f),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+            LazyColumn(Modifier.weight(1f),contentPadding=PaddingValues(bottom=20.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+                item { Text("공유 경로",Modifier.padding(horizontal=18.dp,vertical=4.dp),
+                    style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold) }
+                item { RouteCategoryControls(categories,categoryFilter,{categoryFilter=it},changeCategories) }
+                if(routes.isEmpty()) {
+                    item { SharedRouteEmptyCard(busy,importFile,{exchange=true}) }
+                    item { SharedRouteStorageNote() }
+                } else {
+                    item { Row(Modifier.padding(horizontal=18.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        Button(onClick=importFile,enabled=!busy,modifier=Modifier.weight(1f)) { Text(if(busy) "가져오는 중…" else "파일 가져오기") }
+                        FilledTonalButton(onClick={exchange=true},enabled=!busy,modifier=Modifier.weight(1f)) { Text("서버에서 받기") }
+                    } }
+                    item {
+                        RouteSearchControls(query,{query=it},destinationFilter,destinationFilter?.let(model.campus::destinationLabel),
+                            destinationChoices(entries,model.campus::destinationLabel),{destinationFilter=it},Modifier.padding(horizontal=18.dp))
+                    }
+                    if(rows.isEmpty()) item { Text("조건에 맞는 경로가 없어요",Modifier.padding(horizontal=18.dp,vertical=8.dp)) }
+                }
                 items(rows,key={it.item.key}) { hit ->
                     val item=hit.item
                     val usable=item.status==StoredRouteStatus.USABLE
                     val route=item.route
-                    Card(onClick={ if(usable) { selectedId=item.key; model.clearMessage() } },modifier=Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(16.dp)) {
+                    Card(onClick={ if(usable) { selectedId=item.key; model.clearMessage() } },modifier=Modifier.fillMaxWidth().padding(horizontal=18.dp),
+                        shape=RoundedCornerShape(28.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)) {
+                        Column(Modifier.padding(22.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                             Text(item.title + statusLabel(item.status),style=MaterialTheme.typography.titleMedium)
                             if(usable && route!=null) Text("공유받은 경로 · ${ceil(route.geometricDistance).toInt()}m"+
                                 (if(item.shared?.polyline?.isNotEmpty()==true) " · 샛길 포함" else "")+

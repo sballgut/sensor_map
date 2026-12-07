@@ -2,6 +2,12 @@ package kr.ac.campusroute.ui.navigation
 
 import android.opengl.GLSurfaceView
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
+import kr.ac.campusroute.ui.map.CampusMapPanel
+import kr.ac.campusroute.ui.map.DeviceLocationBinding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clipToBounds
@@ -25,7 +31,8 @@ import kr.ac.campusroute.ui.map.MapAttribution
 import kotlin.math.ceil
 
 @Composable
-fun NavigationScreen(model: CampusViewModel, state: CampusState, headingDegrees: Double? = null) {
+fun NavigationScreen(model: CampusViewModel, state: CampusState, location: DeviceLocationBinding, footer: @Composable () -> Unit) {
+    val headingDegrees=location.headingDegrees
     val route = state.route ?: return
     val routePose = routePose(route, state.travelled)
     val fix=state.location.fix
@@ -56,32 +63,75 @@ fun NavigationScreen(model: CampusViewModel, state: CampusState, headingDegrees:
         renderer.userAccuracyMetres = fix?.accuracyMetres
         renderer.userHeadingKnown = state.location.canFollow && (headingDegrees != null || fix?.bearingDegrees != null)
     }
+    val accent=if(route.origin==RouteOrigin.SHARED) Color(0xFF16834A) else MaterialTheme.colorScheme.primary
+    var recenterKey by remember { mutableIntStateOf(0) }
+    var footerHeight by remember { mutableIntStateOf(0) }
+    val footerInset=with(LocalDensity.current) { footerHeight.toDp() }
+    val destination=model.campus.destinations.firstOrNull { it.id==state.destination }?.name ?: "목적지"
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val headerLimit=maxHeight*.32f
-        val footerLimit=maxHeight*.30f
-        Column(Modifier.fillMaxSize()) {
-            Surface(tonalElevation=2.dp) {
-                Column(Modifier.fillMaxWidth().heightIn(max=headerLimit).verticalScroll(rememberScrollState()).padding(horizontal=16.dp,vertical=8.dp)) {
-                    Text(if(state.sharedApproach) "공유 시작점까지 안내" else if(route.origin == RouteOrigin.SHARED) (if(state.sharedMidEntry) "공유받은 경로 안내 · 중간 진입, 남은 구간만 안내" else "공유받은 경로 안내") else "현재 위치로 안내 중", style=MaterialTheme.typography.labelLarge,
-                        color=if(route.origin == RouteOrigin.SHARED) Color(0xFF16834A) else MaterialTheme.colorScheme.primary)
-                    Text(if(pose.arrived) "목적지 인근 도착" else if(!usable) "정확한 위치 수신 대기" else if(state.offRoute) "경로 이탈" else "${ceil(pose.nextDistance).toInt()}m · ${pose.instruction}",style=MaterialTheme.typography.titleLarge)
-                    Text("${model.campus.destinations.first { it.id == state.destination }.name} · 남은 거리 ${ceil(pose.remaining).toInt()}m",style=MaterialTheme.typography.bodyMedium)
-                    locationMessage(state.location).takeIf { it.isNotBlank() }?.let { Text(it,style=MaterialTheme.typography.bodySmall) }
+        val headerLimit=maxHeight*.30f
+        val footerLimit=maxHeight*.48f
+        if(state.mapPreview) {
+            key(recenterKey) { CampusMapPanel(model.campus,route,state.destination,location.state,Modifier.fillMaxSize(),
+                onDestinationSelected={},onRequestLocation=location.requestPermission,onOpenLocationSettings=location.openSettings,
+                permissionDenied=location.denied,headingDegrees=headingDegrees,bottomOverlayInset=footerInset,
+                showControls=false) }
+        } else {
+            AndroidView(factory={surface},modifier=Modifier.fillMaxSize().clipToBounds())
+            Box(Modifier.align(Alignment.BottomStart).padding(bottom=footerInset).padding(8.dp)) { MapAttribution() }
+        }
+        Surface(Modifier.align(Alignment.TopCenter).padding(12.dp).fillMaxWidth(),
+            shape=RoundedCornerShape(24.dp),color=MaterialTheme.colorScheme.surface,shadowElevation=6.dp) {
+            Column(Modifier.heightIn(max=headerLimit).verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                    Text(if(state.sharedApproach) "공유 시작점까지 안내" else if(route.origin==RouteOrigin.SHARED)
+                        (if(state.sharedMidEntry) "공유 경로 안내 · 중간 진입" else "공유받은 경로 안내") else "현재 위치로 안내 중",
+                        modifier=Modifier.weight(1f),style=MaterialTheme.typography.labelLarge,color=accent)
+                    TextButton(onClick={
+                        if(usable && point!=null) {
+                            recenterKey++
+                            android.widget.Toast.makeText(context,"현재 위치를 기준으로 표시 중이에요.",android.widget.Toast.LENGTH_SHORT).show()
+                        } else when(location.state.condition) {
+                            kr.ac.campusroute.location.LocationCondition.PERMISSION_REQUIRED -> if(location.denied) location.openSettings() else location.requestPermission()
+                            kr.ac.campusroute.location.LocationCondition.DISABLED -> location.openSettings()
+                            else -> android.widget.Toast.makeText(context,"정확한 위치 수신을 기다리고 있어요.",android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    },contentPadding=PaddingValues(horizontal=8.dp)) { Text("내 위치",style=MaterialTheme.typography.labelSmall) }
+                }
+                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                    Surface(shape=RoundedCornerShape(12.dp),color=accent) {
+                        Text(when { pose.arrived -> "✓"; !usable || state.offRoute -> "!"; pose.instruction.contains("오른") -> "↱"; pose.instruction.contains("왼") -> "↰"; else -> "↑" },
+                            Modifier.padding(horizontal=12.dp,vertical=6.dp),color=Color.White,style=MaterialTheme.typography.titleLarge)
+                    }
+                    Text(if(pose.arrived) "목적지 인근 도착" else if(!usable) "정확한 위치 수신 대기" else if(state.offRoute) "경로 이탈"
+                        else "${ceil(pose.nextDistance).toInt()}m · ${pose.instruction}",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+                }
+                Text("$destination · 남은 거리 ${ceil(pose.remaining).toInt()}m",style=MaterialTheme.typography.bodySmall)
+                locationMessage(state.location).takeIf { it.isNotBlank() }?.let {
+                    Text(it,style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
-                AndroidView(factory={surface},modifier=Modifier.fillMaxSize())
-                Box(Modifier.align(Alignment.BottomStart)) { MapAttribution() }
+        }
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { footerHeight=it.height }
+            .padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            Surface(shape=RoundedCornerShape(12.dp),color=MaterialTheme.colorScheme.surface) {
+                Text(state.message ?: if(!usable) "위치 갱신을 기다리는 동안 이동 표시를 멈춥니다." else "수신한 위치와 이동 표시를 함께 갱신합니다.",
+                    Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=8.dp),style=MaterialTheme.typography.labelSmall,
+                    color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Surface(tonalElevation=2.dp) {
-                Column(Modifier.fillMaxWidth().heightIn(max=footerLimit).verticalScroll(rememberScrollState()).padding(horizontal=12.dp,vertical=8.dp)) {
-                    LinearProgressIndicator(progress={if(route.geometricDistance==0.0) 1f else (state.travelled/route.geometricDistance).toFloat()},modifier=Modifier.fillMaxWidth())
-                    Text(state.message ?: if(!usable) "위치 갱신을 기다리는 동안 이동 표시를 멈춥니다." else "수신한 위치와 이동 표시를 함께 갱신합니다.",Modifier.padding(top=6.dp),style=MaterialTheme.typography.bodySmall)
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick=model::start,enabled=!state.planning && !state.arrived,modifier=Modifier.weight(1f).heightIn(min=48.dp)) { Text("다시 찾기",maxLines=1) }
-                        TextButton(onClick=model::toggleMap,modifier=Modifier.weight(1f).heightIn(min=48.dp)) { Text("2D 지도",maxLines=1) }
-                        TextButton(onClick=model::end,modifier=Modifier.weight(1f).heightIn(min=48.dp)) { Text("안내 종료",maxLines=1) }
+            Surface(shape=RoundedCornerShape(24.dp),color=MaterialTheme.colorScheme.surface,shadowElevation=8.dp) {
+                Column(Modifier.fillMaxWidth().heightIn(max=footerLimit).verticalScroll(rememberScrollState()).padding(8.dp),
+                    verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                        FilledTonalButton(onClick=model::start,enabled=!state.planning && !state.arrived,
+                            modifier=Modifier.weight(1f).heightIn(min=48.dp),shape=RoundedCornerShape(14.dp),contentPadding=PaddingValues(4.dp)) { Text("다시 찾기",style=MaterialTheme.typography.labelMedium) }
+                        FilledTonalButton(onClick=model::toggleMap,modifier=Modifier.weight(1f).heightIn(min=48.dp),
+                            shape=RoundedCornerShape(14.dp),contentPadding=PaddingValues(4.dp)) { Text(if(state.mapPreview) "3D 지도" else "2D 지도",style=MaterialTheme.typography.labelMedium) }
+                        TextButton(onClick=model::end,modifier=Modifier.weight(1f).heightIn(min=48.dp),shape=RoundedCornerShape(14.dp),
+                            contentPadding=PaddingValues(4.dp)) { Text("안내 종료",color=MaterialTheme.colorScheme.onSurface,style=MaterialTheme.typography.labelMedium) }
                     }
+                    HorizontalDivider(Modifier.padding(horizontal=12.dp))
+                    footer()
                 }
             }
         }

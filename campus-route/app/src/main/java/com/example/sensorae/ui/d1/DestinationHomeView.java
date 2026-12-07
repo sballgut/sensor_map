@@ -1,6 +1,8 @@
 package com.example.sensorae.ui.d1;
 
 import android.content.Context;
+import android.animation.ValueAnimator;
+import android.view.ViewConfiguration;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -46,7 +48,9 @@ public final class DestinationHomeView extends LinearLayout {
     private LinearLayout sheetContainer;
     private TextView sheetHandle;
     private boolean sheetExpanded;
-    private float dragStartY;
+    private float dragStartY, dragStartX;
+    private ScrollView sheetScroll;
+    private ValueAnimator sheetAnimator;
     private int dragStartHeight;
     private Runnable routeAction;
     private String routeMessage = "현재 위치에서 길찾기";
@@ -112,33 +116,15 @@ public final class DestinationHomeView extends LinearLayout {
             public void onSelectionCleared() { mapLabel.setText("목적지를 선택해보세요"); }
         });
 
-        sheetContainer = column();
+        sheetContainer = new DragSheet(context);
+        sheetContainer.setOrientation(VERTICAL);
         sheetContainer.setBackground(background(Color.WHITE, 24));
-        sheetHandle = text("━━   ⌃", 14, MUTED);
+        sheetHandle = text("━━", 14, MUTED);
         sheetHandle.setGravity(Gravity.CENTER);
         sheetHandle.setContentDescription("목적지 목록 펼치기");
         sheetHandle.setOnClickListener(v -> setSheetExpanded(!sheetExpanded));
-        sheetHandle.setOnTouchListener((v, event) -> {
-            switch (event.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
-                    dragStartY = event.getRawY(); dragStartHeight = sheetContainer.getHeight();
-                    v.getParent().requestDisallowInterceptTouchEvent(true); return true;
-                case MotionEvent.ACTION_MOVE:
-                    int height = Math.max(dp(100), Math.min(expandedSheetHeight(),
-                        dragStartHeight + Math.round(dragStartY - event.getRawY())));
-                    ViewGroup.LayoutParams params = sheetContainer.getLayoutParams();
-                    params.height = height; sheetContainer.setLayoutParams(params); return true;
-                case MotionEvent.ACTION_UP:
-                    if (Math.abs(event.getRawY() - dragStartY) < dp(8)) v.performClick();
-                    else setSheetExpanded(event.getRawY() < dragStartY);
-                    return true;
-                case MotionEvent.ACTION_CANCEL:
-                    setSheetExpanded(sheetExpanded); return true;
-                default: return false;
-            }
-        });
         sheetContainer.addView(sheetHandle, new LayoutParams(-1, dp(48)));
-        ScrollView sheetScroll = new ScrollView(context);
+        sheetScroll = new ScrollView(context);
         sheet = column(); sheet.setPadding(dp(16), 0, dp(16), dp(12)); sheetScroll.addView(sheet);
         sheetContainer.addView(sheetScroll, new LayoutParams(-1, 0, 1));
         addView(sheetContainer, new LayoutParams(-1, dp(100)));
@@ -164,9 +150,72 @@ public final class DestinationHomeView extends LinearLayout {
         sheetExpanded = expanded;
         if (sheetContainer == null) return;
         ViewGroup.LayoutParams params = sheetContainer.getLayoutParams();
-        if (params != null) { params.height = expanded ? expandedSheetHeight() : dp(100); sheetContainer.setLayoutParams(params); }
-        sheetHandle.setText(expanded ? "━━   ⌄" : "━━   ⌃");
+        if (sheetAnimator != null) sheetAnimator.cancel();
+        if (params != null) {
+            int target = expanded ? expandedSheetHeight() : dp(100);
+            if (isLaidOut() && sheetContainer.getHeight() != target) {
+                sheetAnimator = ValueAnimator.ofInt(sheetContainer.getHeight(), target);
+                sheetAnimator.setDuration(180);
+                sheetAnimator.addUpdateListener(animation -> setSheetHeight((int) animation.getAnimatedValue()));
+                sheetAnimator.start();
+            } else setSheetHeight(target);
+        }
+        sheetHandle.setText("━━");
         sheetHandle.setContentDescription(expanded ? "목적지 목록 접기" : "목적지 목록 펼치기");
+    }
+
+    private void setSheetHeight(int height) {
+        ViewGroup.LayoutParams params = sheetContainer.getLayoutParams();
+        if (params != null) { params.height = height; sheetContainer.setLayoutParams(params); }
+    }
+
+    /** Drag the handle or a collapsed list; an expanded list keeps its own scrolling. */
+    private final class DragSheet extends LinearLayout {
+        private boolean dragging;
+        private final int slop;
+        DragSheet(Context context) { super(context); slop = ViewConfiguration.get(context).getScaledTouchSlop(); }
+        @Override public boolean onInterceptTouchEvent(MotionEvent event) {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                if (sheetAnimator != null) sheetAnimator.cancel();
+                dragStartY = event.getRawY(); dragStartX = event.getRawX();
+                dragStartHeight = getHeight(); dragging = false;
+            } else if (event.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                float dy = event.getRawY() - dragStartY;
+                boolean onHandle = event.getY() <= sheetHandle.getHeight();
+                boolean resize = onHandle || getHeight() < expandedSheetHeight() - dp(2)
+                    || (dy > 0 && !sheetScroll.canScrollVertically(-1));
+                if (resize && Math.abs(dy) > slop && Math.abs(dy) > Math.abs(event.getRawX() - dragStartX)) {
+                    dragging = true;
+                    getParent().requestDisallowInterceptTouchEvent(true);
+                    return true;
+                }
+            }
+            return false;
+        }
+        @Override public void requestDisallowInterceptTouchEvent(boolean disallow) {
+            // Keep upward gestures available while collapsed; scrolling takes over when fully open.
+            super.requestDisallowInterceptTouchEvent(disallow && getHeight() >= expandedSheetHeight() - dp(2)
+                && sheetScroll.canScrollVertically(-1));
+        }
+        @Override public boolean onTouchEvent(MotionEvent event) {
+            if (!dragging) return super.onTouchEvent(event);
+            if (event.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                setSheetHeight(Math.max(dp(100), Math.min(expandedSheetHeight(),
+                    dragStartHeight + Math.round(dragStartY - event.getRawY()))));
+            } else if (event.getActionMasked() == MotionEvent.ACTION_UP || event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                boolean expand = event.getActionMasked() == MotionEvent.ACTION_CANCEL ? sheetExpanded
+                    : event.getRawY() < dragStartY;
+                dragging = false;
+                getParent().requestDisallowInterceptTouchEvent(false);
+                setSheetExpanded(expand);
+            }
+            return true;
+        }
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        if (sheetAnimator != null) sheetAnimator.cancel();
+        super.onDetachedFromWindow();
     }
 
     /** UI thread only. The map must be unattached; attaching replays current selection. */
