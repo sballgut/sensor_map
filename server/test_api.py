@@ -3,8 +3,10 @@ import io
 import hashlib
 import json
 from pathlib import Path
+import sqlite3
 import tempfile
 import threading
+from concurrent.futures import ThreadPoolExecutor
 import unittest
 import urllib.request
 import urllib.error
@@ -40,6 +42,20 @@ class ApiTests(unittest.TestCase):
         self.assertEqual("duplicate", self.batch("b2", [record()])["results"][0]["status"])
         self.assertEqual(1, self.store.db.execute("SELECT COUNT(*) FROM observations").fetchone()[0])
 
+    def test_admin_observation_paging(self):
+        path = "/v1/admin/observations"
+        admin = "Bearer administrator-secret"
+        self.batch("initial", [record(str(i)) for i in range(55)])
+        with self.assertRaises(ApiError):
+            self.app.route("GET", path, "Bearer application-secret")
+        first = self.app.route("GET", path, admin)
+        self.assertEqual(55, first["total"])
+        self.assertEqual(50, len(first["rows"]))
+        self.batch("another", [record("new")])
+        older = self.app.route("GET", path + "/before/" + first["next"], admin)
+        self.assertEqual(["4", "3", "2", "1", "0"], [r["record"]["record_id"] for r in older["rows"]])
+        self.assertIsNone(older["next"])
+
     def test_conflicting_id_does_not_replace_original(self):
         self.batch("b1", [record()])
         result = self.batch("b2", [record(rssi=-80)])
@@ -61,6 +77,42 @@ class ApiTests(unittest.TestCase):
     def test_guidance_gps_rejected_even_uppercase(self):
         result = self.batch("b1", [record(mode="GUIDANCE", gps_lat=36.6, gps_lon=127.4)])
         self.assertEqual("error", result["results"][0]["status"])
+
+    def test_guidance_gps_with_consent(self):
+        result = self.batch("b1", [record(candidate_consent=True, gps_lat=36.6, gps_lon=127.4)])
+        self.assertEqual("stored", result["results"][0]["status"])
+
+    def test_gps_route_without_ble(self):
+        point = dict(utc_ms=1000, latitude=36.6, longitude=127.4, uncertainty_m=30,
+                     status="valid", source="gps", segment=0)
+        end = dict(point, utc_ms=12000, segment=1, uncertainty_m=50, status="uncertain")
+        body = dict(client_submission_id="53c82de1-859a-4ddb-8029-72680e520631",
+                    session_id="s1", consent=True, consent_at_ms=1000, title="Campus walk",
+                    destination_id="way/1", map_version="map-1", evidence_record_ids=[],
+                    position_estimates=[point, end])
+        def submit(payload):
+            return self.app.route("POST", "/v1/candidates", "Bearer application-secret", payload)
+
+        invalid = [dict(body, consent_at_ms=1001), dict(body, destination_id=""),
+                   dict(body, position_estimates=[point]), dict(body, evidence_record_ids=["missing"])]
+        for changes in (dict(segment=0), dict(source="network"), dict(uncertainty_m=51),
+                        dict(status="valid"), dict(utc_ms=999), dict(latitude=91)):
+            invalid.append(dict(body, position_estimates=[point, dict(end, **changes)]))
+        for payload in invalid:
+            with self.subTest(payload=payload), self.assertRaises(ApiError) as err:
+                submit(payload)
+            self.assertEqual(err.exception.status, 400)
+        self.assertEqual(self.store.list_candidates(), [])
+        first = submit(body)
+        self.assertEqual(first, submit(dict(body, description="")))
+        listing = self.app.route("GET", "/v1/admin/candidates", "Bearer administrator-secret")
+        self.assertEqual(len(listing["candidates"]), 1)
+        summary = listing["candidates"][0]
+        self.assertEqual(summary, dict(first, session_id="s1", title="Campus walk",
+                                       destination_id="way/1", created_ms=summary["created_ms"]))
+        with self.assertRaises(ApiError) as err:
+            submit(dict(body, title="Another walk"))
+        self.assertEqual(err.exception.status, 409)
 
     def test_guidance_gps_metadata_rejected_without_coordinates(self):
         result = self.batch("b1", [record(gps_accuracy=20), record("r2", gps_age_ms=500)])
@@ -89,6 +141,64 @@ class ApiTests(unittest.TestCase):
         with self.assertRaises(ApiError) as error:
             self.store.candidate(dict(consent=True, session_id="s1", description="x", evidence_record_ids=["r1"]))
         self.assertIn("recording-time", error.exception.message)
+
+    def test_candidate_retry_after_restart_returns_current_status(self):
+        self.batch("b1", [record(candidate_consent=True)])
+        body = dict(consent=True, session_id="s1", description="Walk", evidence_record_ids=["r1"],
+                    client_submission_id="b5987787-fece-4f52-b721-5af7f0b3e6a7")
+        first = self.store.candidate(body)
+        self.store.transition(first["candidate_id"], dict(status="under_review", reason="Review started"))
+        self.store.close()
+        self.store = Store(self.directory / "db.sqlite", self.directory / "releases")
+        retry = self.store.candidate(dict(reversed(list(body.items()))))
+        self.assertEqual(dict(candidate_id=first["candidate_id"], status="under_review"), retry)
+        with self.assertRaises(ApiError) as conflict:
+            self.store.candidate(dict(body, description="Changed"))
+        self.assertEqual(409, conflict.exception.status)
+        self.assertEqual(1, len(self.store.list_candidates()))
+        self.assertEqual(2, len(self.store.detail(first["candidate_id"])["reviews"]))
+
+    def test_concurrent_candidate_requests_from_two_connections(self):
+        self.batch("b1", [record(candidate_consent=True)])
+        body = dict(consent=True, session_id="s1", description="Walk", evidence_record_ids=["r1"],
+                    client_submission_id="2f816068-eae4-453f-92e6-779eeb34eae9")
+        other = Store(self.directory / "db.sqlite", self.directory / "releases")
+        start = threading.Barrier(2)
+
+        def submit(store):
+            start.wait(timeout=5)
+            return store.candidate(body)
+
+        try:
+            with ThreadPoolExecutor(max_workers=2) as workers:
+                first, second = workers.map(submit, (self.store, other))
+            self.assertEqual(first, second)
+            self.assertEqual(1, len(self.store.detail(first["candidate_id"])["reviews"]))
+        finally:
+            other.close()
+
+    def test_legacy_database_and_submissions_without_id(self):
+        old_db = self.directory / "legacy.sqlite"
+        connection = sqlite3.connect(old_db)
+        try:
+            with connection:
+                connection.execute("CREATE TABLE candidates(candidate_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, "
+                                   "status TEXT NOT NULL, payload TEXT NOT NULL, created_ms INTEGER NOT NULL)")
+                connection.execute("INSERT INTO candidates VALUES('old','s1','approved','{}',100)")
+        finally:
+            connection.close()
+        migrated = Store(old_db, self.directory / "releases")
+        try:
+            self.assertEqual("approved", migrated.detail("old")["status"])
+            migrated.batch(dict(batch_id="b1", records=[record(candidate_consent=True)]))
+            body = dict(consent=True, session_id="s1", description="Walk", evidence_record_ids=["r1"])
+            self.assertNotEqual(migrated.candidate(body)["candidate_id"], migrated.candidate(body)["candidate_id"])
+            for bad_id in (None, "", 123, "x" * 257):
+                with self.subTest(bad_id=bad_id), self.assertRaises(ApiError) as error:
+                    migrated.candidate(dict(body, client_submission_id=bad_id))
+                self.assertEqual(400, error.exception.status)
+        finally:
+            migrated.close()
 
     def test_candidate_accepts_optional_estimates_and_rejects_nonfinite_values(self):
         self.batch("b1", [record(candidate_consent=True)])
@@ -119,9 +229,47 @@ class ApiTests(unittest.TestCase):
     def stage(self, value=1):
         source = self.directory / "input"
         source.mkdir(exist_ok=True)
-        for name in ("map", "graph", "destinations", "model"):
-            (source / (name + ".json")).write_text(json.dumps({"test_fixture": value}))
+        version = str(value)
+        assets = {
+            "map": {"version": version},
+            "graph": {"version": version, "nodes": [{"id": "a"}, {"id": "b"}],
+                      "edges": [{"from": "a", "to": "b"}]},
+            "destinations": {"version": version, "destinations": [{"id": "gate", "nodeId": "b"}]},
+            "model": {"sensor_order": ["s1"], "fingerprints": [{"rssi": [-70]}]},
+        }
+        for name, asset in assets.items():
+            (source / (name + ".json")).write_text(json.dumps(asset))
         return str(source)
+
+    def test_invalid_bundle_never_replaces_current_or_publishes_candidate(self):
+        self.store.publish(dict(version="good", compatibility=1, source_dir=self.stage()))
+        cid = self.candidate()
+        self.store.transition(cid, dict(status="under_review", reason="review"))
+        self.store.transition(cid, dict(status="approved", reason="approved"))
+        for name, change in [
+            ("graph", lambda x: x["edges"][0].update({"from": "absent"})),
+            ("graph", lambda x: x["edges"][0].update(to="absent")),
+            ("destinations", lambda x: x["destinations"][0].update(nodeId="absent")),
+            ("map", lambda x: x.update(version="different")),
+            ("destinations", lambda x: x.update(version="different")),
+            ("model", lambda x: x["fingerprints"][0].update(rssi=[])),
+            ("model", lambda x: x.pop("sensor_order")),
+        ]:
+            with self.subTest(asset=name, change=change):
+                source = Path(self.stage(2))
+                path = source / (name + ".json")
+                data = json.loads(path.read_text())
+                change(data)
+                path.write_text(json.dumps(data))
+                with self.assertRaises(ApiError) as caught:
+                    self.store.publish(dict(version="next", compatibility=1, source_dir=str(source), candidate_ids=[cid]))
+                self.assertEqual(400, caught.exception.status)
+                self.assertEqual("good", self.store.current()["version"])
+                self.assertEqual("approved", self.store.detail(cid)["status"])
+                self.assertFalse((self.store.root / "next").exists())
+        self.store.publish(dict(version="next", compatibility=1, source_dir=self.stage(2), candidate_ids=[cid]))
+        self.assertEqual("next", self.store.current()["version"])
+        self.assertEqual("published", self.store.detail(cid)["status"])
 
     def test_publish_requires_approval_and_assets(self):
         cid = self.candidate()
@@ -137,6 +285,7 @@ class ApiTests(unittest.TestCase):
             data = (self.directory / "releases" / "v1" / (asset["name"] + ".json")).read_bytes()
             self.assertEqual(hashlib.sha256(data).hexdigest(), asset["sha256"])
             self.assertEqual(len(data), asset["size"])
+        self.assertEqual(manifest.pop("route_recheck"), {"kept": 0, "needs_review_route_ids": []})
         self.assertEqual(manifest, self.store.current())
         with self.assertRaises(ApiError):
             self.store.publish(dict(version="v1", compatibility=1, source_dir=source))
@@ -189,7 +338,9 @@ class ApiTests(unittest.TestCase):
                 if isinstance(error.reason, PermissionError):
                     self.skipTest("Localhost socket access is denied by this environment: " + str(error.reason))
                 raise
-            self.assertEqual((200, "application/json", {"status": "ok"}), (status, content_type, json.loads(payload)))
+            self.assertEqual((200, "application/json"), (status, content_type))
+            self.assertEqual("ok", json.loads(payload)["status"])
+            self.assertIs(True, json.loads(payload)["candidate_submission_idempotency"])
             status, content_type, payload = call("/admin")
             self.assertEqual((200, "text/html"), (status, content_type))
             self.assertIn("후보 검토와 버전 배포", payload.decode("utf-8"))
@@ -240,7 +391,9 @@ class ApiTests(unittest.TestCase):
             header, body = bytes(connection.output).split(b"\r\n\r\n", 1)
             return int(header.split(b" ")[1]), header, body
 
-        self.assertEqual(200, request("GET", "/health")[0])
+        status, _, health = request("GET", "/health")
+        self.assertEqual(200, status)
+        self.assertIs(True, json.loads(health)["candidate_submission_idempotency"])
         status, headers, body = request("GET", "/admin")
         self.assertEqual(200, status)
         self.assertIn(b"text/html", headers)

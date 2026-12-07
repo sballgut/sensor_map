@@ -17,7 +17,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.*
 import androidx.lifecycle.compose.*
 import androidx.lifecycle.viewmodel.compose.viewModel
-import kr.ac.campusroute.data.repository.AssetCampusRepository
 import kr.ac.campusroute.ui.CampusViewModel
 import kr.ac.campusroute.ui.map.CampusBottomTabs
 import kr.ac.campusroute.ui.map.CampusPalette
@@ -42,13 +41,18 @@ class MainActivity : ComponentActivity() {
             val palette = CampusPalette.entries.firstOrNull { it.id == paletteId } ?: CampusPalette.MINT
             var choosingPalette by rememberSaveable { mutableStateOf(false) }
             MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF2166F3), background = palette.background, surface = Color.White, secondaryContainer = palette.selected, onSecondaryContainer = Color(0xFF303030), surfaceVariant = palette.background, onSurfaceVariant = Color(0xFF555555))) {
-                val model: CampusViewModel = viewModel(factory = object : ViewModelProvider.Factory {
+                val app = application as CampusApplication
+                var release by remember { mutableStateOf(app.releases.activeDirectory()) }
+                val lab = androidx.activity.compose.rememberLauncherForActivityResult(
+                    androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+                ) { release = app.releases.activeDirectory() }
+                val model: CampusViewModel = viewModel(key = "campus/${release?.name}", factory = object : ViewModelProvider.Factory {
                     @Suppress("UNCHECKED_CAST")
                     override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                        val campus = AssetCampusRepository(assets).load()
+                        val campus = app.campus(release)
                         // Withdrawn routes are refused when guidance starts, not only by the screens that list them.
                         val received = SharedRouteStore(applicationContext, campus)
-                        return CampusViewModel(campus, withdrawnRouteIds = { received.withdrawn() }) as T
+                        return CampusViewModel(campus, withdrawnRouteIds = { received.withdrawn() }, setGuidanceActive = app.releases::setGuidanceActive) as T
                     }
                 })
                 val state by model.state.collectAsStateWithLifecycle()
@@ -86,7 +90,7 @@ class MainActivity : ComponentActivity() {
                         if(myRecords) kr.ac.campusroute.ui.shared.RouteExchangeScreen(model,state,
                             onBack={myRecords=false},onSaved={myRecords=false;tab=1},initiallyRecords=true)
                         else if (state.navigating) NavigationScreen(model,state,displayLocation) {
-                            RouteRecordBar(model,state,creatingRoute) { creatingRoute=false }
+                            RouteRecordBar(model,state,creatingRoute,release?.name) { creatingRoute=false }
                             HorizontalDivider(Modifier.padding(horizontal=12.dp))
                             BleRoutePanel(model,state)
                         }
@@ -101,6 +105,10 @@ class MainActivity : ComponentActivity() {
                                 if(tab==0) HomeScreen(model,state,displayLocation,onSearch={ searching=true },onAppearance={ choosingPalette=true })
                                 else SharedRoutesScreen(model,state,displayLocation)
                             }
+                            if (tab == 0) TextButton(onClick = {
+                                lab.launch(android.content.Intent(this@MainActivity, com.example.sensorae.MainActivity::class.java)
+                                    .putExtra("show_collection", true).putExtra("campus_home", true))
+                            }) { Text("센서 수집 · 지도 업데이트") }
                             CampusBottomTabs(tab) { tab=it; model.clearMessage() }
                         }
                         if(!myRecords && !searching && !state.navigating && (tab==0 || state.departureDialog)) {

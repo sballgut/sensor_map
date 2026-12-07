@@ -38,7 +38,8 @@ class CampusViewModel(
     private val nowElapsedMs: () -> Long = { SystemClock.elapsedRealtime() },
     private val planningDispatcher: CoroutineDispatcher = Dispatchers.Default,
     /** IDs of shared routes the administrator has withdrawn, read each time shared guidance is about to start. */
-    private val withdrawnRouteIds: () -> Set<String> = { emptySet() }
+    private val withdrawnRouteIds: () -> Set<String> = { emptySet() },
+    private val setGuidanceActive: (Any, Boolean) -> Unit = { _, _ -> }
 ) : ViewModel() {
     private var pendingShared: Route? = null
     private var approachNode: String? = null
@@ -96,6 +97,7 @@ class CampusViewModel(
                 route.origin==RouteOrigin.SHARED -> "경로에서 벗어났습니다. 현재 위치에서 다시 찾기를 눌러 주세요."
                 else -> replanProblem ?: "경로에서 벗어났습니다. 새 경로를 찾습니다."
             }) }
+        if (state.value.arrived) setGuidanceActive(this, false)
         if(guidance.recalculate) replan(route,point)
     }
     private fun indoorNotice(point: Point): String? =
@@ -105,6 +107,7 @@ class CampusViewModel(
     private fun policyFor(route: Route)=if(route.origin==RouteOrigin.SHARED) OffRoutePolicy.SHOW_ONLY else OffRoutePolicy.RECALCULATE
     /** [found] is null for a shared route, which has no approach segment. */
     private fun follow(route: Route, found: DepartureResult.Found?=null) {
+        setGuidanceActive(this, true)
         tracker=GuidanceTracker(route.nodes.map { it.position },policyFor(route))
         replanProblem=null
         // The building the route starts inside is covered by the indoor notice; only other buildings are announced here.
@@ -152,6 +155,7 @@ class CampusViewModel(
     fun selectIndoorBuilding(id: String) {
         if(campus.buildings.none { it.id==id && it.footprint.size>=3 }) return
         planning?.cancel()
+        setGuidanceActive(this, false)
         mutable.update { it.copy(indoorBuildingId=id,departureDialog=false,route=null,planning=false,navigating=false,message=null) }
     }
     fun cancelIndoorDeparture() { mutable.update { it.copy(indoorBuildingId=null,message=null) } }
@@ -243,7 +247,8 @@ class CampusViewModel(
         return if(line.walkwayNearStart) "공유 시작점까지 ${direction}쪽 직선 ${metres}m · 접근 경로를 찾지 못했습니다."
             else "연결된 보행로 없음 · 공유 시작점까지 ${direction}쪽 직선 ${metres}m"
     }
-    fun end() { pendingShared=null;approachNode=null;approachCampus=null; planning?.cancel(); tracker=null; replanProblem=null; approachNotice=null; mutable.update { it.copy(navigating=false,sharedApproach=false,sharedMidEntry=false,sharedStraightLine=null,mapPreview=false,planning=false) } }
+    override fun onCleared() { setGuidanceActive(this, false) }
+    fun end() { setGuidanceActive(this, false); pendingShared=null;approachNode=null;approachCampus=null; planning?.cancel(); tracker=null; replanProblem=null; approachNotice=null; mutable.update { it.copy(navigating=false,sharedApproach=false,sharedMidEntry=false,sharedStraightLine=null,mapPreview=false,planning=false) } }
     fun toggleMap() { mutable.update { it.copy(mapPreview=!it.mapPreview) } }
     private companion object {
         const val APPROACH_THROUGH_BUILDING="보행로까지 곧장 가는 방향에 건물이 있습니다. 주변 길로 돌아 보행로에 올라선 뒤 안내를 따라 주세요."

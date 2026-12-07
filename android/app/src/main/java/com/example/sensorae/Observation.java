@@ -11,6 +11,7 @@ public final class Observation {
     public Long sensor_timestamp;
     public Double gps_lat, gps_lon, gps_accuracy;
     public Long gps_age_ms;
+    public String gps_provider;
     public Double heading_deg;
     public Integer heading_accuracy;
     public String heading_source;

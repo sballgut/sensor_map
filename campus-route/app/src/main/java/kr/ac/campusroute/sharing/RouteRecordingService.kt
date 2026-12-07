@@ -10,7 +10,6 @@ import android.location.*
 import android.os.*
 import androidx.core.app.ServiceCompat
 import kr.ac.campusroute.MainActivity
-import kr.ac.campusroute.data.repository.AssetCampusRepository
 import kr.ac.campusroute.location.MapFix
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -20,6 +19,7 @@ class RouteRecordingService: Service() {
         val message=MutableStateFlow("기록 꺼짐")
         const val STOP="stop"
     }
+    private var bleStarted = false
     private var recorder: RouteRecording?=null
     private lateinit var store: RecordingStore
     private lateinit var manager: LocationManager
@@ -31,7 +31,7 @@ class RouteRecordingService: Service() {
             if(recording.append(fix,SystemClock.elapsedRealtime())) {
                 try {
                     val row=store.read(recording.id);row.add("body",recording.payload(row["body"].asJsonObject["title"].asString));store.write(row)
-                    message.value="GPS ${recording.points.size()}점 기록 중"
+                    message.value="GPS ${recording.points.size()}점 기록 중" + if (bleStarted) " · BLE 수집 요청됨" else ""
                     if(recording.points.size()>=5000) finish("기록 한도 도달 · 기기에 저장됨")
                 } catch (_: Exception) { finish("저장 오류 · 기록 중지") }
             }
@@ -48,7 +48,12 @@ class RouteRecordingService: Service() {
         try {
             check(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED) { "정확한 위치 권한 필요" }
             val destination=intent?.getStringExtra("destination") ?: error("목적지 없음")
-            val campus=AssetCampusRepository(assets).load()
+            val app = application as kr.ac.campusroute.CampusApplication
+            val release = intent.getStringExtra("map_release")?.let { version ->
+                require(com.example.sensorae.ReleaseInstaller.safeVersion(version))
+                java.io.File(java.io.File(filesDir, "releases"), version)
+            }
+            val campus = app.campus(release)
             check(campus.destinations.any { it.id==destination })
             check(store.all().size<20) { "기록 20개 한도 · 이전 기록을 삭제하세요" }
             val channel=NotificationChannel("route_recording","경로 기록",NotificationManager.IMPORTANCE_LOW)
@@ -62,16 +67,25 @@ class RouteRecordingService: Service() {
             val recording=RouteRecording(campus,destination,System.currentTimeMillis())
             store.create(recording.payload(intent?.getStringExtra("title")?.take(100)?.ifBlank { "이동 기록" } ?: "이동 기록"))
             recorder=recording;active.value=recording.id;message.value="GPS 기록 시작 · 수신 대기"
+            if (intent?.getBooleanExtra("record_ble", false) == true) {
+                bleStarted = com.example.sensorae.CollectionEngine.get(this).startRouteBle(recording.id, recording.consentAt)
+                if (!bleStarted) message.value = "GPS 기록 중 · BLE 사용 불가"
+            }
             manager.requestLocationUpdates(LocationManager.GPS_PROVIDER,1000,0f,listener,Looper.getMainLooper())
         } catch(e: Exception) { finish(e.message ?: "기록을 시작하지 못했습니다") }
         return START_NOT_STICKY
     }
+    private fun stopBle() {
+        if (bleStarted) recorder?.let { com.example.sensorae.CollectionEngine.get(this).stopRouteBle(it.id) }
+        bleStarted = false
+    }
     private fun finish(text: String) {
+        stopBle()
         runCatching { manager.removeUpdates(listener) }
         recorder?.let { runCatching { store.mark(it.id,"ready") } }
         recorder=null;active.value=null;message.value=text
         stopForeground(STOP_FOREGROUND_REMOVE);stopSelf()
     }
-    override fun onDestroy() { runCatching { manager.removeUpdates(listener) };recorder?.let { runCatching { store.mark(it.id,"ready") } };recorder=null;active.value=null;super.onDestroy() }
+    override fun onDestroy() { stopBle();runCatching { manager.removeUpdates(listener) };recorder?.let { runCatching { store.mark(it.id,"ready") } };recorder=null;active.value=null;super.onDestroy() }
     override fun onBind(intent: Intent?) = null
 }

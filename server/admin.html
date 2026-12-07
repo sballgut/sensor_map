@@ -1,17 +1,262 @@
 <!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SensorAE 후보 검토</title>
-<style>body{font:16px system-ui;max-width:980px;margin:40px auto;padding:0 20px;background:#f5f7fa;color:#183048}input,button,textarea{font:inherit;padding:10px;margin:5px;border:1px solid #bbc7d5;border-radius:6px}button{cursor:pointer;background:#fff}section{background:white;padding:20px;margin:20px 0;border-radius:12px}pre{white-space:pre-wrap;overflow-wrap:anywhere}label{display:block}input{max-width:90%}.row{display:flex;flex-wrap:wrap;gap:6px}#list button{display:block;text-align:left;width:100%}</style>
-<h1>후보 검토와 버전 배포</h1><p>공용 센서 서버와 별도로 실행하는 팀 서버 관리 화면입니다.</p>
+<title>SensorAE 서버 관리</title>
+<style>body{font:16px system-ui;max-width:980px;margin:40px auto;padding:0 20px;background:#f5f7fa;color:#183048}input,button,textarea{font:inherit;padding:10px;margin:5px;border:1px solid #bbc7d5;border-radius:6px}button{cursor:pointer;background:#fff}section{background:white;padding:20px;margin:20px 0;border-radius:12px}pre{white-space:pre-wrap;overflow-wrap:anywhere}label{display:block}input{max-width:90%}.row{display:flex;flex-wrap:wrap;gap:6px}#list button{display:block;text-align:left;width:100%}table{border-collapse:collapse;white-space:nowrap}th,td{padding:8px;border-bottom:1px solid #ddd;text-align:left}button:disabled{opacity:.5}</style>
+<h1>SensorAE 서버 관리</h1><p>공용 센서 서버와 별도로 실행하는 팀 서버 관리 화면입니다.</p>
 <section><label>관리자 토큰 <input id="token" type="password" autocomplete="off"></label><button id="load">후보 목록 불러오기</button><p id="message" role="status"></p></section>
-<section><h2>후보 목록</h2><div id="list"></div><h2>선택 후보의 근거·사진 참조·검토 이력</h2><pre id="detail">후보를 선택하세요.</pre><label>검토 사유 <textarea id="reason" rows="2"></textarea></label><div class="row" id="actions"></div></section>
-<section><h2>준비된 패키지 배포</h2><p>B·C가 제공한 map.json, graph.json, destinations.json, model.json 네 파일이 서버 PC의 폴더에 있어야 합니다. JSON 문법과 해시를 검사하며, 실제 보행 가능 여부·모델 품질은 검토자가 확인해야 합니다.</p><label>버전 <input id="version" placeholder="2026-11-24-v1"></label><label>서버 PC의 원본 폴더 <input id="source" size="60"></label><label>승인 후보 ID (쉼표로 구분, 후보 없는 최초 패키지는 빈칸) <input id="candidates" size="60"></label><button id="publish">새 버전 발행</button><h2>이전 버전 복구</h2><label>복구할 버전 <input id="rollbackVersion"></label><label>사유 <input id="rollbackReason" size="60"></label><button id="rollback">기존 버전으로 복구</button><pre id="release"></pre><p>이미 발행된 후보의 철회는 검토 상태만 바꿉니다. 실제 경로에서 제거하려면 수정 패키지를 발행하거나 적절한 이전 버전으로 복구해야 합니다.</p></section>
+<section><h2>수집 데이터</h2><button id="latest">최근 수집 데이터 조회</button><button id="older" disabled>이전 기록</button>
+<p id="obsStatus" role="status">관리자 토큰을 입력하고 조회하세요.</p>
+<div style="overflow-x:auto"><table><thead><tr><th>서버 수신 시각</th><th>앱 수집 시각</th><th>센서</th><th>기준 지점</th><th>RSSI (dBm)</th><th>온도 (°C)</th><th>습도 (%)</th><th>AQI</th><th>TVOC</th><th>CO₂</th></tr></thead><tbody id="records"></tbody></table></div></section>
+<section><h2>후보 검토와 버전 배포</h2><h3>후보 목록</h3><div id="list"></div><h2>선택 후보의 근거·사진 참조·검토 이력</h2><pre id="detail">후보를 선택하세요.</pre><label>검토 사유 <textarea id="reason" rows="2"></textarea></label><div class="row" id="actions"></div></section>
+<section><h2>준비된 패키지 배포</h2><p>B·C가 제공한 map.json, graph.json, destinations.json, model.json 네 파일이 서버 PC의 폴더에 있어야 합니다. JSON 문법과 해시를 검사하며, 실제 보행 가능 여부·모델 품질은 검토자가 확인해야 합니다.</p><label>버전 <input id="version" placeholder="2026-11-24-v1"></label><label>서버 PC의 원본 폴더 <input id="source" size="60"></label><label>승인 후보 ID (쉼표로 구분, 후보 없는 최초 패키지는 빈칸) <input id="candidates" size="60"></label><button id="publish">새 버전 발행</button><h2>지도 묶음 버전</h2>
+<button id="loadReleases">버전 목록과 배포 이력 조회</button>
+<p id="currentRelease" role="status">관리자 토큰을 입력하고 조회하세요.</p>
+<div style="overflow-x:auto"><table><thead><tr><th>묶음 버전</th><th>지도 버전</th><th>발행 시각</th><th>현재 배포</th></tr></thead><tbody id="releaseRows"></tbody></table></div>
+<h3>배포 이력</h3><ul id="releaseHistory"></ul>
+<h3>이전 버전 복구</h3><label>복구할 묶음 <select id="rollbackVersion" disabled></select></label><label>사유 <input id="rollbackReason" size="60"></label><button id="rollback" disabled>기존 버전으로 복구</button><pre id="release"></pre><p>제출을 철회하면 해당 제출에서 만든 공유 경로도 함께 철회됩니다.</p></section>
+<section><h2>선택한 제출로 공유 경로 생성</h2>
+<p>후보 목록에서 승인된 제출을 선택하고 현장에서 확인한 보행 구간을 순서대로 입력하세요.</p>
+<label>경로 이름 (생략 시 제출값) <input id="routeTitle" maxlength="100"></label>
+<label>목적지 ID (생략 시 제출값) <input id="routeDest"></label>
+<label>출발 위치 설명 <input id="startLabel" maxlength="100"></label>
+<label>경로 형태 <select id="routeKind"><option value="graph">지도 위 보행로</option><option value="polyline">샛길 포함 좌표선</option></select></label>
+<label>지도 버전 (지도 위 보행로) <input id="routeMap"></label>
+<label>지점 ID 배열 또는 [위도, 경도] 배열 (JSON) <textarea id="geometry"></textarea></label>
+<label>통행 조건 (선택) <input id="routeNote" maxlength="2000"></label>
+<button id="createRoute">공유 경로 생성</button><p id="routeResult" role="status"></p></section>
+<section aria-labelledby="routesTitle"><h2 id="routesTitle">공유 경로 관리</h2>
+<button id="loadRoutes">경로 목록 조회</button>
+<label>공유 경로 <select id="managedRoute" style="max-width:100%"></select></label>
+<pre id="managedDetail"></pre>
+<label>철회 사유 <textarea id="withdrawReason" maxlength="2000" rows="2"></textarea></label>
+<button id="withdrawRoute" disabled>선택한 경로 철회</button>
+<p id="manageStatus" role="status"></p></section>
+<section aria-labelledby="windowTitle">
+  <h2 id="windowTitle">BLE 수신 창</h2>
+  <button id="windowLatest">최근 수신 창 조회</button>
+  <button id="windowOlder" disabled>이전 수신 창</button>
+  <p id="windowStatus" role="status">관리자 토큰을 입력하고 조회하세요.</p>
+  <div style="overflow-x:auto"><table>
+    <thead><tr><th>서버 수신 시각</th><th>측정 시작</th><th>측정 종료</th><th>세션 ID</th><th>패킷 수</th><th>센서별 패킷 수</th><th>중단 사유</th></tr></thead>
+    <tbody id="windowRows"></tbody>
+  </table></div>
+</section>
 <script>
 let selected=null;const el=id=>document.getElementById(id);
 async function request(path,body){const r=await fetch(path,{method:body?'POST':'GET',headers:{'Authorization':'Bearer '+el('token').value,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});const value=await r.json();if(!r.ok)throw Error(value.error||r.status);return value}
 async function act(fn){try{el('message').textContent='처리 중';await fn();el('message').textContent='완료'}catch(e){el('message').textContent=e.message}}
-async function list(){const data=await request('/v1/admin/candidates');el('list').replaceChildren();for(const item of data.candidates){const button=document.createElement('button');button.textContent=item.status+' · '+item.session_id+' · '+item.candidate_id;button.onclick=()=>act(()=>detail(item.candidate_id));el('list').append(button)}}
+let nextPage=null, shown=0;
+const time=ms=>ms==null?'—':new Date(ms).toLocaleString('ko-KR');
+async function observations(older){
+    el('latest').disabled=true;
+    el('older').disabled=true;
+    el('obsStatus').textContent='조회 중…';
+    try{
+        const path='/v1/admin/observations'+(older?'/before/'+nextPage:'');
+        const data=await request(path);
+        const body=el('records');
+        body.replaceChildren();
+        for(const {received_ms,record:r} of data.rows){
+            const row=body.insertRow();
+            for(const value of [time(received_ms),time(r.utc_ms),r.sensor_id||r.advertised_name||r.mac,r.reference_point_id,r.rssi,r.temperature,r.humidity,r.aqi,r.tvoc,r.co2]){
+                row.insertCell().textContent=value==null||value===''?'—':value;
+            }
+        }
+        if(!older)shown=0;
+        const first=shown+1;
+        shown+=data.rows.length;
+        el('obsStatus').textContent=data.rows.length ? '전체 '+data.total+'건 · '+first+'–'+shown+'번째 기록' : '저장된 수집 기록이 없습니다.';
+        nextPage=data.next;
+    }catch(error){
+        nextPage=null;el('records').replaceChildren();
+        el('obsStatus').textContent='조회 실패 · '+(error.message==='unauthorized'?'관리자 토큰을 확인하세요.':error.message);
+    }finally{
+        el('latest').disabled=false;el('older').disabled=!nextPage;
+    }
+}
+el('latest').onclick=()=>observations(false);
+el('older').onclick=()=>observations(true);
+async function list(){
+    const data = await request('/v1/admin/candidates');
+    const container = el('list');
+    container.replaceChildren();
+    for (const item of data.candidates){
+        const button = document.createElement('button');
+        const label = item.title ? [item.title, item.destination_id] : ['이름 없는 제출', item.session_id];
+        button.textContent = [...label, item.status, item.candidate_id].join(' · ');
+        button.onclick = () => act(() => detail(item.candidate_id));
+        container.append(button);
+    }
+}
 async function detail(id){selected=id;const data=await request('/v1/admin/candidates/'+encodeURIComponent(id));el('detail').textContent=JSON.stringify(data,null,2);el('actions').replaceChildren();const actions={submitted:['under_review','withdrawn'],under_review:['approved','rejected','withdrawn'],approved:['withdrawn'],rejected:['under_review','withdrawn'],published:['withdrawn'],withdrawn:[]};for(const state of actions[data.status]||[]){const button=document.createElement('button');button.textContent={under_review:'검토 시작',approved:'승인',rejected:'거절',withdrawn:'철회'}[state];button.onclick=()=>act(async()=>{await request('/v1/admin/candidates/'+encodeURIComponent(selected),{status:state,reason:el('reason').value});await detail(selected);await list()});el('actions').append(button)}}
 el('load').onclick=()=>act(list);
-el('publish').onclick=()=>act(async()=>{const data=await request('/v1/admin/releases',{version:el('version').value,compatibility:1,source_dir:el('source').value,candidate_ids:el('candidates').value.split(',').map(s=>s.trim()).filter(Boolean)});el('release').textContent=JSON.stringify(data,null,2);await list()});
-el('rollback').onclick=()=>act(async()=>{const data=await request('/v1/admin/releases/rollback',{version:el('rollbackVersion').value,reason:el('rollbackReason').value});el('release').textContent=JSON.stringify(data,null,2)});
+el('createRoute').onclick = async () => {
+    const output = el('routeResult');
+    try {
+        if (!selected) throw Error('후보 목록에서 제출을 선택하세요.');
+        const kind = el('routeKind').value;
+        const body = {candidate_id:selected, kind, start_label:el('startLabel').value, note:el('routeNote').value};
+        if (el('routeTitle').value) body.title = el('routeTitle').value;
+        if (el('routeDest').value) body.destination_id = el('routeDest').value;
+        if (kind === 'graph') body.map_version = el('routeMap').value;
+        body[kind === 'graph' ? 'node_ids' : 'polyline'] = JSON.parse(el('geometry').value);
+        const result = await request('/v1/admin/routes', body);
+        output.textContent = (result.created ? '생성됨 · ' : '이미 공개된 경로 · ') + result.route_id;
+    } catch (error) {
+        output.textContent = error.message;
+    }
+};
+async function loadReleaseList() {
+    const select = el('rollbackVersion');
+    select.replaceChildren();
+    el('releaseRows').replaceChildren();
+    el('releaseHistory').replaceChildren();
+    el('currentRelease').textContent = '조회 중…';
+    try {
+        const data = await request('/v1/admin/releases');
+        el('currentRelease').textContent = data.current_version === null
+            ? '발행된 묶음이 없습니다.' : '현재 배포 중인 묶음 · ' + data.current_version;
+        for (const item of data.releases) {
+            const row = el('releaseRows').insertRow();
+            for (const value of [item.version, item.map_version ?? '확인 불가', time(item.created_ms), item.current ? '현재' : '—'])
+                row.insertCell().textContent = value;
+            if (!item.current) select.add(new Option(item.version, item.version));
+        }
+        for (const entry of data.history) {
+            const li = document.createElement('li');
+            li.textContent = [time(entry.at_ms), entry.action === 'rollback' ? '복구' : '발행', entry.version, entry.reason].join(' · ');
+            el('releaseHistory').append(li);
+        }
+    } catch (error) {
+        el('currentRelease').textContent = '목록 조회 실패 · ' + error.message;
+        throw error;
+    }
+}
+async function releaseAction(action) {
+    const controls = ['loadReleases', 'publish', 'rollback', 'rollbackVersion'];
+    for (const id of controls) el(id).disabled = true;
+    try { await act(action); }
+    finally {
+        el('loadReleases').disabled = el('publish').disabled = false;
+        el('rollback').disabled = el('rollbackVersion').disabled = !el('rollbackVersion').options.length;
+    }
+}
+el('loadReleases').onclick = () => releaseAction(loadReleaseList);
+el('publish').onclick = () => releaseAction(async () => {
+    const data = await request('/v1/admin/releases', {version:el('version').value, compatibility:1,
+        source_dir:el('source').value, candidate_ids:el('candidates').value.split(',').map(s=>s.trim()).filter(Boolean)});
+    el('release').textContent = JSON.stringify(data,null,2);
+    await loadReleaseList();
+    await list();
+});
+el('rollback').onclick = () => {
+    const version = el('rollbackVersion').value, reason = el('rollbackReason').value.trim();
+    if (!reason) { el('release').textContent = '복구 사유를 입력하세요.'; el('rollbackReason').focus(); return; }
+    if (!version || !confirm(version + ' 묶음으로 복구할까요?')) return;
+    return releaseAction(async () => {
+        const data = await request('/v1/admin/releases/rollback', {version, reason});
+        el('release').textContent = JSON.stringify(data,null,2);
+        el('rollbackReason').value = '';
+        await loadReleaseList();
+    });
+};
+{
+    const selector = el('managedRoute'), load = el('loadRoutes'), withdraw = el('withdrawRoute');
+    const reason = el('withdrawReason'), feedback = el('manageStatus');
+    const states = {active:'공개 중', needs_review:'재확인 필요', withdrawn:'철회됨'};
+    let routes = [];
+    function displayRoute() {
+        const route = routes[selector.selectedIndex];
+        el('managedDetail').textContent = route ? [
+            '경로 ID  ' + route.route_id, '제출 ID  ' + route.candidate_id,
+            '출발  ' + route.start_label, '목적지  ' + route.destination_id,
+            '거리  ' + route.length_m + ' m', '마지막 변경  ' + time(route.updated_ms),
+            '최근 사유  ' + (route.last_reason || '—')
+        ].join('\n') : '';
+        withdraw.disabled = !route || route.status === 'withdrawn';
+    }
+    async function refresh(id) {
+        routes = [];
+        selector.replaceChildren();
+        displayRoute();
+        const data = await request('/v1/admin/routes');
+        routes = data.routes;
+        for (const route of routes) {
+            selector.add(new Option(states[route.status] + ' · ' + route.title + ' · ' + route.route_id, route.route_id));
+        }
+        if (id && routes.some(route => route.route_id === id)) selector.value = id;
+        displayRoute();
+    }
+    selector.onchange = () => { reason.value = ''; displayRoute(); };
+    load.onclick = async () => {
+        load.disabled = true;
+        reason.value = '';
+        try {
+            await refresh(selector.value);
+            feedback.textContent = '공유 경로 ' + routes.length + '건';
+        } catch (error) { feedback.textContent = '조회 실패 · ' + error.message; }
+        finally { load.disabled = false; }
+    };
+    withdraw.onclick = async () => {
+        const route = routes[selector.selectedIndex];
+        const message = reason.value.trim();
+        if (!message) { feedback.textContent = '철회 사유를 입력하세요.'; reason.focus(); return; }
+        if (!confirm(route.title + ' 경로를 철회할까요?')) return;
+        load.disabled = selector.disabled = withdraw.disabled = true;
+        try {
+            await request('/v1/admin/routes/' + encodeURIComponent(route.route_id), {status:'withdrawn', reason:message});
+            reason.value = '';
+            feedback.textContent = '경로를 철회했습니다.';
+            try { await refresh(route.route_id); }
+            catch (error) { feedback.textContent += ' 목록을 다시 조회하세요. ' + error.message; }
+        } catch (error) { feedback.textContent = '철회 결과를 확인하려면 목록을 다시 조회하세요. ' + error.message; }
+        finally { load.disabled = selector.disabled = false; }
+    };
+}
+{
+    const latest = el('windowLatest'), older = el('windowOlder');
+    const status = el('windowStatus'), rows = el('windowRows');
+    let next = null, shown = 0;
+
+    async function loadWindows(cursor) {
+        latest.disabled = older.disabled = true;
+        status.textContent = '수신 창 조회 중…';
+        try {
+            const suffix = cursor === null ? '' : '/before/' + encodeURIComponent(cursor);
+            const page = await request('/v1/admin/scan-windows' + suffix);
+            const fragment = document.createDocumentFragment();
+            for (const {received_ms, window: sample} of page.rows) {
+                const counts = Object.entries(sample.sensor_counts || {})
+                    .map(([sensor, count]) => sensor + ' (' + count + ')').join(', ');
+                const row = document.createElement('tr');
+                for (const value of [time(received_ms), time(sample.start_utc_ms), time(sample.end_utc_ms),
+                        sample.session_id, sample.packet_count, counts || '—',
+                        sample.interruption === 'none' ? '없음' : sample.interruption]) {
+                    row.insertCell().textContent = value ?? '—';
+                }
+                fragment.append(row);
+            }
+            rows.replaceChildren(fragment);
+            if (cursor === null) shown = 0;
+            const first = shown + 1;
+            shown += page.rows.length;
+            next = page.next;
+            status.textContent = page.rows.length
+                ? '전체 ' + page.total + '건 · ' + first + '–' + shown + '번째 수신 창'
+                : '표시할 수신 창이 없습니다.';
+        } catch (error) {
+            if (error.message === 'unauthorized' || cursor === null) {
+                rows.replaceChildren();
+                next = null;
+                shown = 0;
+            }
+            status.textContent = '조회 실패 · ' + (error.message === 'unauthorized'
+                ? '관리자 토큰을 확인하세요.' : error.message);
+        } finally {
+            latest.disabled = false;
+            older.disabled = next === null;
+        }
+    }
+    latest.onclick = () => loadWindows(null);
+    older.onclick = () => loadWindows(next);
+}
 </script></html>

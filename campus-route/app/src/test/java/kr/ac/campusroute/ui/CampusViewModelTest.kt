@@ -45,6 +45,20 @@ class CampusViewModelTest {
         return model
     }
 
+    @Test fun previewLeavesReleaseUnlockedAndOrdinaryNavigationLocksUntilEnd() {
+        val owners = mutableSetOf<Any>()
+        val model = CampusViewModel(campus, nowElapsedMs={now}, planningDispatcher=UnconfinedTestDispatcher(),
+            setGuidanceActive={ owner, active -> if (active) owners.add(owner) else owners.remove(owner); Unit })
+        model.select("goal"); model.at(50.0,0.0); model.requestStart()
+        assertTrue(owners.isEmpty())
+        model.start()
+        assertTrue(model in owners)
+        model.toggleMap()
+        assertTrue(model in owners)
+        model.end()
+        assertTrue(owners.isEmpty())
+    }
+
     @Test fun routePreviewDoesNotStartGuidanceUntilConfirmed() {
         val model=model();model.select("goal");model.at(50.0,0.0);model.requestStart()
         assertTrue(model.state.value.departureDialog)

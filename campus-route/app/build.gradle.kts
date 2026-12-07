@@ -2,7 +2,19 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+val aeSources by tasks.registering(Sync::class) {
+    from(rootProject.file("../android/app/src/main/java"))
+    exclude("com/example/sensorae/SensorIdentity.java", "com/example/sensorae/ui/d1/**")
+    into(layout.buildDirectory.dir("generated/sources/ae/main"))
+}
+val aeTests by tasks.registering(Sync::class) {
+    from(rootProject.file("../android/app/src/test/java"))
+    exclude("com/example/sensorae/ui/d1/**")
+    into(layout.buildDirectory.dir("generated/sources/ae/test"))
+}
 android {
+    sourceSets["test"].java.srcDir(layout.buildDirectory.dir("generated/sources/ae/test").get().asFile)
+    sourceSets["main"].java.srcDir(layout.buildDirectory.dir("generated/sources/ae/main").get().asFile)
     namespace = "kr.ac.campusroute"
     compileSdk = 37
     defaultConfig {
@@ -19,6 +31,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 }
+tasks.named("preBuild") { dependsOn(aeSources, aeTests) }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.08.01"))

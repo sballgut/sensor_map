@@ -1,4 +1,4 @@
 <network-security-config>
     <base-config cleartextTrafficPermitted="false" />
-    <domain-config cleartextTrafficPermitted="true"><domain includeSubdomains="false">100.105.34.119</domain></domain-config>
+    <domain-config cleartextTrafficPermitted="true"><domain includeSubdomains="false">100.105.34.119</domain><domain includeSubdomains="false">203.255.81.72</domain></domain-config>
 </network-security-config>

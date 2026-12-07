@@ -44,7 +44,7 @@ python api.py --host 127.0.0.1 --port 8080 --data data
 }
 ```
 
-위 예시는 계약 설명용이며 실제 센서 데이터가 아닙니다. 한 배치는 1~200건입니다. `sensor_id`는 식별 실패 시 null을 허용합니다. `raw_hex`는 서비스 데이터가 없으면 빈 문자열을 허용합니다. 손상 패킷도 RSSI와 parse_status를 보존합니다. mode는 guidance/collection/evaluation이며 대소문자를 구분하지 않고 검증합니다. guidance의 GPS는 반드시 null이어야 합니다. collection/evaluation도 아직 위치를 얻지 못한 관측은 GPS null을 허용합니다.
+위 예시는 계약 설명용이며 실제 센서 데이터가 아닙니다. 한 배치는 1~200건입니다. `sensor_id`는 식별 실패 시 null을 허용합니다. `raw_hex`는 서비스 데이터가 없으면 빈 문자열을 허용합니다. 손상 패킷도 RSSI와 parse_status를 보존합니다. mode는 guidance/collection/evaluation이며 대소문자를 구분하지 않고 검증합니다. guidance 관측에 GPS 값을 포함하려면 수집 시 candidate_consent가 true여야 합니다. collection/evaluation도 아직 위치를 얻지 못한 관측은 GPS null을 허용합니다.
 
 추가 필드(광고 이름, MAC, 환경값, 방향 상태, GPS 정확도, 기준 지점 등)는 원본 JSON에 함께 저장됩니다. 숫자의 NaN/Infinity는 허용하지 않습니다. UTC epoch는 ms, 단조 시각은 ns이며 sensor timestamp 단위와 구분하세요.
 
@@ -64,13 +64,48 @@ python api.py --host 127.0.0.1 --port 8080 --data data
 - 같은 batch_id의 내용을 바꾸면 HTTP 409입니다. 오류를 수정해 다시 보낼 때는 새 배치 ID를 사용하세요. 이미 저장된 record_id의 측정 내용은 바꿀 수 없습니다.
 - 클라이언트는 자기 배치에 속한 record_id 중 stored/duplicate로 명시된 것만 완료 처리해야 합니다.
 
+### 수신 창 전송 (API-16)
+
+앱은 수집·비교 모드에서 10초마다 표본을 별도 SQLite 대기열에 넣습니다. 관측이 없더라도 정상 스캔 중이었다면 `packet_count: 0`인 표본이 생깁니다. 스캔 시간은 앱에서 스캔을 시작·정지한 단조 시각으로 계산합니다. OS가 내부적으로 BLE 수신을 제한한 시간은 이 값으로 구별할 수 없습니다.
+
+앱 토큰으로 `POST /v1/scan-windows/batch`에 다음 형식으로 보냅니다. 아래 값은 시험용입니다.
+
+```json
+{
+  "batch_id": "batch-example-1",
+  "windows": [{
+    "window_id": "window-example-1", "session_id": "session-example", "device_id": "device-example",
+    "mode": "collection", "start_utc_ms": 1795400010000, "end_utc_ms": 1795400020000,
+    "start_elapsed_ns": 5133000000000, "end_elapsed_ns": 5143000000000, "scan_active_ms": 10000,
+    "packet_count": 0, "sensor_counts": {}, "gps_lat": null, "gps_lon": null,
+    "gps_accuracy": null, "gps_age_ms": null, "interruption": "none"
+  }]
+}
+```
+
+- 모드는 `collection`, `evaluation`을 허용합니다. 안내 모드의 표본은 해당 행에 오류를 반환합니다.
+- 표본 길이는 단조 시각 기준 10초입니다. 스캔을 다시 시작한 구간은 `scan_restart`로, 세션이 도중에 끝난 마지막 창은 중단 사유와 실제 활성 시간으로 기록합니다. 센서 식별에 실패한 패킷도 총수에 포함되므로 센서별 합이 총수보다 작을 수 있습니다.
+- 폰은 창 끝 시각 기준 30초 이내, 정확도 100m 이내인 최근 위치에 `gps_age_ms`를 붙입니다. 위치가 없으면 GPS 값은 null입니다. 이 기준은 자료 보관용입니다. 수신 구역의 최소 표본 수와 공간 단위는 팀 합의 후 적용합니다.
+- 한 묶음은 1~200개입니다. 응답의 `results`에는 `window_id`와 `stored`, `duplicate`, `error` 중 하나가 담깁니다. 앱은 자신이 보낸 창의 저장·중복 응답만 완료로 표시합니다. 서버 버전이 낮아 404가 돌아와도 폰의 대기열과 수신 창 CSV는 유지됩니다.
+
+### 관리자 수신 창 조회 (API-18)
+
+`GET /v1/admin/scan-windows`에 `Authorization: Bearer ADMIN_TOKEN` 헤더를 보내면 최근 저장한 수신 창부터 최대 50건을 조회합니다. 응답의 `total`은 전체 저장 건수이며, 각 행에는 서버 수신 시각 `received_ms`와 API-16에 저장된 원본 `window`가 들어갑니다. 패킷이 0개인 창도 포함합니다.
+
+`next`가 문자열이면 `GET /v1/admin/scan-windows/before/{next}`로 다음 쪽을 조회합니다. 마지막 쪽에서는 `next`가 `null`입니다. 관리자 인증에 실패하면 401, 잘못된 커서에는 400을 반환합니다.
+
 ### 후보 제출
 
 `POST /v1/candidates`, APP_TOKEN 필요.
 
+11월 29일 GPS 경로 제출에는 제출 UUID, 동의 시각(consent_at_ms), 제목(title), 목적지(destination_id), 지도 버전(map_version), GPS 기록점 2~5,000개가 필요합니다. BLE 근거가 없으면 evidence_record_ids에 빈 배열을 보냅니다. 정확도가 30m 이하면 valid, 30m 초과 50m 이하면 uncertain이며 10초를 넘는 공백 뒤에는 segment를 올립니다. description은 생략할 수 있습니다.
+
+아래 예시는 기존 앱의 BLE 근거 제출 형식입니다.
+
 ```json
 {
   "consent": true,
+  "client_submission_id": "631f3e6e-82f9-4b7f-b31a-7d8492864e23",
   "session_id": "수집-세션-UUID",
   "description": "새 보행로로 추정되는 구간과 현장 설명",
   "evidence_record_ids": ["서버에-저장된-관측-UUID"],
@@ -81,11 +116,22 @@ python api.py --host 127.0.0.1 --port 8080 --data data
 
 응답은 `{candidate_id,status:"submitted"}`입니다. 명시적 동의가 필요하며 모든 근거 레코드는 서버에 존재하고 같은 session_id이며 관측 당시 `candidate_consent:true`여야 합니다. 제출 시에만 동의했다고 과거 비동의 기록을 근거로 사용할 수 없습니다. position_estimates는 최대 5,000개 객체, photo_refs는 최대 50개 문자열 참조(각 2,048자)를 허용합니다. NaN/Infinity는 허용하지 않습니다. 사진 바이너리 업로드·보관 및 지도상 미리보기는 이 뼈대에 포함하지 않았습니다. 위치 추정·불확실성은 B가 실제 생성한 값을 연결해야 하며 서버가 임의로 만들지 않습니다.
 
-### 후보 검토
+새 앱은 세션 후보를 처음 제출할 때 UUID와 본문을 폰에 함께 저장합니다. 수집을 끝내고 그 세션의 모든 관측에 저장·중복 응답을 받은 뒤 전송합니다. `GET /health`의 `candidate_submission_idempotency`가 `true`면 서버가 이 방식을 지원합니다. 서버가 먼저 업데이트되어 있어야 합니다.
+
+같은 ID와 같은 내용으로 재요청하면 처음의 `candidate_id`와 현재 검토 상태가 반환됩니다. 같은 ID에 다른 내용을 보내면 409입니다. ID를 생략하는 기존 앱의 요청은 매번 새 후보를 만듭니다. 새 앱에서 POST 후 응답을 받지 못하면 ‘결과 모름’으로 보관하며, 저장한 후보를 선택해 같은 내용으로 다시 전송할 수 있습니다.
+
+### 공유 경로 생성과 조회
+
+현재 발행된 지도 묶음의 `graph.json`, `destinations.json`, `map.json`에 동일한 지도 버전이 있어야 합니다. 관리자 화면에서 승인된 제출을 선택하고 출발 위치와 현장에서 확인한 지점 ID 배열 또는 좌표선을 입력하세요. 지도 위 경로에는 묶음 이름과 별개인 지도 버전을 입력합니다.
+
+- 관리자 `POST /v1/admin/routes`는 검증한 경로를 저장하며, 같은 제출에 공개 중인 경로가 있으면 그 ID를 반환합니다.
+- 앱 `GET /v1/routes`는 공개 경로 요약과 철회된 ID를 반환합니다. `GET /v1/routes/{route_id}`는 선택한 공개 경로의 지점 또는 좌표를 입력 순서로 반환합니다.
+
+### 후보 검토 API
 
 아래 API는 `Authorization: Bearer ADMIN_TOKEN`이 필요합니다.
 
-- `GET /v1/admin/candidates`: 후보 요약 목록.
+- `GET /v1/admin/candidates`는 최근 제출 순으로 후보 목록을 반환합니다. 각 행의 `title`과 `destination_id`는 제출 시 저장한 값이며 이름 없는 기존 제출은 두 필드 모두 null입니다.
 - `GET /v1/admin/candidates/{id}`: 제출 근거·사진 참조·전체 검토 이력.
 - `POST /v1/admin/candidates/{id}`: `{status,reason}`. 사유 필수.
 - 정상 흐름: submitted → under_review → approved 또는 rejected.
@@ -142,10 +188,12 @@ source_dir는 **서버 PC**의 폴더이며 다음 네 파일이 필요합니다
 python -m unittest -v
 ```
 
-17개 테스트가 포함되어 있고 모두 통과했습니다. 실제 localhost 연결 시험도 네트워크 권한 허용 후 통과했습니다. 레코드/배치 멱등성, 내용 충돌, 부분 ACK, 파싱 실패 RSSI 보존, 안내 모드 GPS 좌표·메타데이터 차단, DB 재시작, 관측 당시 동의와 근거 검사, 추정값 유효성, 관리자 권한, 상태 전이, 패키지 해시/발행/실패/롤백/철회 이력을 검사합니다.
+계약 시험은 임시 DB에서 일반 관측 저장·중복 처리, 동의 세션 제출·검토·승인과 비동의 제출 거부를 확인합니다. 후보의 동시 재전송·기존 DB 마이그레이션, 수신 창의 개별 응답과 빈 창 저장도 검사합니다.
 
 API 로직 시험은 실제 임시 SQLite/파일을 사용합니다. HTTP 처리기는 메모리 스트림을 통해 실제 HTTP 요청 프레임을 파싱해 health, admin HTML, 인증 거부, 배치 저장/중복 ACK, 후보 제출·상세 응답을 확인했습니다. 별도의 루프백 시험은 127.0.0.1의 임시 포트로 서버를 띄워 같은 흐름을 검증하며, 실행 환경이 소켓 접근을 명시적으로 거부할 때만 skip합니다. 실제 휴대폰 HTTP 연결, 운영 서버 배포, 브라우저 화면 시각 검증은 별도 수행해야 합니다.
 
 ## 데이터 파일
 
 `--data` 폴더 아래 sensor.db와 releases가 생성됩니다. observations, batches, candidates, reviews, releases, settings, deployment_history 테이블을 사용합니다. 원시 관측은 가명 기기 ID로 저장하지만 GPS·MAC·후보 설명 등은 여전히 민감할 수 있으므로 팀의 수집 동의와 보관 정책에 맞게 운영하세요. 앱 키/관리자 키 자체를 DB 레코드에 넣지 않습니다.
+
+RF-65 발행 검사는 복사할 파일 내용으로 그래프 양 끝과 목적지의 노드 참조, 세 지도 파일의 버전 일치, 모델의 센서 순서와 각 RSSI 배열의 길이를 확인합니다. 위반하면 HTTP 400을 반환하고 기존 배포 버전과 후보 상태를 유지합니다.

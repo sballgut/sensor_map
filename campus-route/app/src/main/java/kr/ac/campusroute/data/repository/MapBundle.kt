@@ -19,16 +19,18 @@ class InvalidBundleException(val problems: List<String>) : IOException(problems.
 fun checkBundle(directory: File): List<String> = inspect(directory).second
 
 /** Checks the folder and builds the map. A map that passes the check but cannot be built is refused too. */
-fun loadBundle(directory: File): Campus {
-    val (files,problems)=inspect(directory)
+fun loadBundle(directory: File, installerNames: Boolean = false): Campus {
+    val (files,problems)=inspect(directory, installerNames)
     if(problems.isNotEmpty()) throw InvalidBundleException(problems)
     return try { readCampus(files.getValue(MAP),files.getValue(GRAPH),files.getValue(DESTINATIONS)) }
         catch(e: RuntimeException) { throw InvalidBundleException(listOf("bundle: map cannot be built: ${e.message}")) }
 }
 
-private fun inspect(directory: File): Pair<Map<String,JsonObject>,List<String>> {
+private fun inspect(directory: File, installerNames: Boolean = false): Pair<Map<String,JsonObject>,List<String>> {
     val problems=mutableListOf<String>()
-    val present=BUNDLE_FILES.associateWith { File(directory,it) }.filter { (name,file) ->
+    val present=BUNDLE_FILES.associateWith { name ->
+        File(directory, if (installerNames) name.removeSuffix(".json") else name)
+    }.filter { (name,file) ->
         file.isFile.also { if(!it) problems+="$name: file is missing" }
     }
     val total=present.values.sumOf { it.length() }

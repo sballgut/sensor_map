@@ -40,6 +40,16 @@ class MapBundleTest {
             "sensor_order":["sensor 01","sensor 02"],"fingerprints":[{"lat":36.629,"lon":127.456,"rssi":[-62,-105]}]}""")
     }
 
+    @Test fun installerAssetNamesLoadAndRejectBrokenReferences() {
+        for (name in listOf("map", "graph", "destinations", "model")) {
+            assertTrue(File(directory, "$name.json").renameTo(File(directory, name)))
+        }
+        assertEquals("v1", loadBundle(directory, installerNames = true).version)
+        edit("destinations") { it.item("destinations", 0).addProperty("nodeId", "missing") }
+        val error = assertThrows(InvalidBundleException::class.java) { loadBundle(directory, installerNames = true) }
+        assertTrue("destinations.json: destination d1 references missing node missing" in error.problems)
+    }
+
     @Test fun validBundleBecomesCampus() {
         assertEquals(emptyList<String>(),checkBundle(directory))
         val campus=loadBundle(directory)
