@@ -1,0 +1,18 @@
+[Unit]
+Description=Expire SensorAE submission points and back up the database
+After=sensorae-server.service
+ConditionPathExists=/var/lib/sensorae-server/sensor.db
+
+[Service]
+Type=oneshot
+User=team04
+Group=team04
+WorkingDirectory=/opt/sensorae-server
+ExecStart=/usr/bin/python3 -B maintenance.py expire /var/lib/sensorae-server/sensor.db --apply
+ExecStart=/usr/bin/python3 -B maintenance.py backup /var/lib/sensorae-server/sensor.db /var/backups/sensorae-daily
+ReadWritePaths=/var/lib/sensorae-server /var/backups/sensorae-daily
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict

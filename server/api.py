@@ -29,6 +29,10 @@ def canonical(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
+def payload_hash(payload):
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
 def text(value, field, limit=256):
     if not isinstance(value, str) or not value.strip() or len(value) > limit:
         raise ValueError(f"{field}: nonempty string up to {limit} characters required")
@@ -179,6 +183,12 @@ class Store:
             columns = {row["name"] for row in self.db.execute("PRAGMA table_info(candidates)")}
             if "client_submission_id" not in columns:
                 self.db.execute("ALTER TABLE candidates ADD COLUMN client_submission_id TEXT")
+            if "payload_hash" not in columns:
+                self.db.execute("ALTER TABLE candidates ADD COLUMN payload_hash TEXT")
+            self.db.create_function("payload_sha256", 1, payload_hash)
+            self.db.execute("UPDATE candidates SET payload_hash=payload_sha256(payload) WHERE payload_hash IS NULL")
+            self.db.execute("CREATE INDEX IF NOT EXISTS review_latest ON reviews(candidate_id,id DESC)")
+            self.db.execute("CREATE INDEX IF NOT EXISTS route_latest ON routes(candidate_id,created_ms DESC)")
             self.db.execute("CREATE UNIQUE INDEX IF NOT EXISTS candidate_submission_id "
                             "ON candidates(client_submission_id) WHERE client_submission_id IS NOT NULL")
 
@@ -266,10 +276,10 @@ class Store:
             self.db.execute("BEGIN IMMEDIATE")
             if submission_id is not None:
                 existing = self.db.execute(
-                    "SELECT candidate_id,status,payload FROM candidates WHERE client_submission_id=?",
+                    "SELECT candidate_id,status,payload_hash FROM candidates WHERE client_submission_id=?",
                     (submission_id,)).fetchone()
                 if existing:
-                    if existing["payload"] != payload:
+                    if existing["payload_hash"] != payload_hash(payload):
                         raise ApiError(409, "client_submission_id reused with different content")
                     return {"candidate_id": existing["candidate_id"], "status": existing["status"]}
             for rid in set(ids):
@@ -279,8 +289,8 @@ class Store:
                 if json.loads(row[1]).get("candidate_consent") is not True:
                     raise ApiError(400, "each evidence record must have recording-time candidate consent")
             cid = str(uuid.uuid4())
-            self.db.execute("INSERT INTO candidates(candidate_id,session_id,status,payload,created_ms,client_submission_id) "
-                            "VALUES(?,?,?,?,?,?)", (cid, sid, "submitted", payload, now(), submission_id))
+            self.db.execute("INSERT INTO candidates(candidate_id,session_id,status,payload,created_ms,client_submission_id,payload_hash) "
+                            "VALUES(?,?,?,?,?,?,?)", (cid, sid, "submitted", payload, now(), submission_id, payload_hash(payload)))
             self.db.execute("INSERT INTO reviews(candidate_id,old_status,new_status,reason,actor,at_ms) VALUES(?,?,?,?,?,?)",
                             (cid, None, "submitted", "consented submission", "app", now()))
             return {"candidate_id": cid, "status": "submitted"}
@@ -328,26 +338,87 @@ class Store:
             result["reviews"] = [dict(r) for r in self.db.execute("SELECT * FROM reviews WHERE candidate_id=? ORDER BY id", (cid,))]
             return result
 
+    def submission_status(self, body):
+        ids = body.get("client_submission_ids") if isinstance(body, dict) else None
+        if (not isinstance(ids, list) or not 1 <= len(ids) <= 50
+                or any(not isinstance(key, str) or not key.strip() for key in ids)):
+            raise ApiError(400, "expected 1..50 submission IDs")
+        submissions, unknown = [], []
+        with self.lock, self.db:
+            self.db.execute("BEGIN")
+            for key in dict.fromkeys(ids):
+                row = self.db.execute("""
+                    SELECT c.client_submission_id,c.candidate_id,c.status,r.reason,
+                           coalesce(r.at_ms,c.created_ms) AS updated_ms
+                    FROM candidates c LEFT JOIN reviews r ON r.id=(
+                        SELECT id FROM reviews WHERE candidate_id=c.candidate_id ORDER BY id DESC LIMIT 1)
+                    WHERE c.client_submission_id=?""", (key,)).fetchone()
+                if row is None:
+                    unknown.append(key)
+                    continue
+                route = self.db.execute("""
+                    SELECT route_id,status FROM routes WHERE candidate_id=?
+                    AND status IN ('active','withdrawn')
+                    ORDER BY status='active' DESC,created_ms DESC,rowid DESC LIMIT 1""",
+                    (row["candidate_id"],)).fetchone()
+                submissions.append(dict(row, route=dict(route) if route else None))
+        return dict(submissions=submissions, unknown=unknown)
+
+    def withdraw_submission(self, body):
+        if not isinstance(body, dict):
+            raise ApiError(400, "object required")
+        key = body.get("client_submission_id")
+        reason = body.get("reason", "withdrawn by submitter")
+        if not isinstance(key, str) or not key.strip() or not isinstance(reason, str) or len(reason) > 2000:
+            raise ApiError(400, "invalid submission ID or reason")
+        with self.lock, self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            row = self.db.execute("SELECT candidate_id FROM candidates WHERE client_submission_id=?", (key,)).fetchone()
+            if row is None:
+                raise ApiError(404, "submission not found")
+            return self._transition(row[0], "withdrawn", reason, "app")
+
     def transition(self, cid, body):
         status, reason = body.get("status"), body.get("reason")
         try:
             text(reason, "reason", 2000)
         except ValueError as exc:
             raise ApiError(400, str(exc))
+        with self.lock, self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            return self._transition(cid, status, reason, "admin")
+
+    def _transition(self, cid, status, reason, actor):
+        # Both callers hold the lock and an immediate transaction.
         allowed = {"submitted": {"under_review", "withdrawn"}, "under_review": {"approved", "rejected", "withdrawn"},
                    "approved": {"withdrawn"}, "rejected": {"under_review", "withdrawn"}, "published": {"withdrawn"}, "withdrawn": set()}
-        with self.lock, self.db:
-            current = self.detail(cid)["status"]
-            if status not in allowed[current]:
-                raise ApiError(409, "invalid candidate transition")
-            self.db.execute("UPDATE candidates SET status=? WHERE candidate_id=?", (status, cid))
-            if status == "withdrawn":
-                self.db.execute("UPDATE routes SET status='withdrawn',updated_ms=?,last_reason=? "
-                                "WHERE candidate_id=? AND status!='withdrawn'", (now(), reason, cid))
-            self.db.execute("INSERT INTO reviews(candidate_id,old_status,new_status,reason,actor,at_ms) VALUES(?,?,?,?,?,?)",
-                            (cid, current, status, reason, "admin", now()))
-            return {"candidate_id": cid, "status": status,
-                    "deployment_action_required": current == "published" and status == "withdrawn"}
+        row = self.db.execute("SELECT status FROM candidates WHERE candidate_id=?", (cid,)).fetchone()
+        if not row:
+            raise ApiError(404, "candidate not found")
+        current = row[0]
+        result = dict(candidate_id=cid, status=status,
+                      deployment_action_required=current == "published" and status == "withdrawn")
+        if actor == "app":
+            result["withdrawn_route_id"] = None
+            if current == "withdrawn":
+                previous = self.db.execute("SELECT old_status FROM reviews WHERE candidate_id=? "
+                                           "AND new_status='withdrawn' ORDER BY id DESC LIMIT 1", (cid,)).fetchone()
+                result["deployment_action_required"] = bool(previous and previous[0] == "published")
+                return result
+        if status not in allowed[current]:
+            raise ApiError(409, "invalid candidate transition")
+        stamp = now()
+        self.db.execute("UPDATE candidates SET status=? WHERE candidate_id=?", (status, cid))
+        if status == "withdrawn":
+            if actor == "app":
+                route = self.db.execute("SELECT route_id FROM routes WHERE candidate_id=? AND status='active'",
+                                        (cid,)).fetchone()
+                result["withdrawn_route_id"] = route[0] if route else None
+            self.db.execute("UPDATE routes SET status='withdrawn',updated_ms=?,last_reason=? "
+                            "WHERE candidate_id=? AND status!='withdrawn'", (stamp, reason, cid))
+        self.db.execute("INSERT INTO reviews(candidate_id,old_status,new_status,reason,actor,at_ms) VALUES(?,?,?,?,?,?)",
+                        (cid, current, status, reason, actor, stamp))
+        return result
 
     def campus(self, version):
         try:
@@ -643,6 +714,10 @@ class Application:
                 return self.store.batch(body)
             if path == "/v1/scan-windows/batch":
                 return self.store.batch(body, windows=True)
+            if path == "/v1/candidates/status":
+                return self.store.submission_status(body)
+            if path == "/v1/candidates/withdraw":
+                return self.store.withdraw_submission(body)
             if path == "/v1/candidates":
                 return self.store.candidate(body)
         raise ApiError(404, "not found")

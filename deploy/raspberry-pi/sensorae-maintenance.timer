@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily SensorAE maintenance
+
+[Timer]
+OnCalendar=*-*-* 03:15:00 Asia/Seoul
+Persistent=true
+
+[Install]
+WantedBy=timers.target

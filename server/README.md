@@ -120,6 +120,50 @@ python api.py --host 127.0.0.1 --port 8080 --data data
 
 같은 ID와 같은 내용으로 재요청하면 처음의 `candidate_id`와 현재 검토 상태가 반환됩니다. 같은 ID에 다른 내용을 보내면 409입니다. ID를 생략하는 기존 앱의 요청은 매번 새 후보를 만듭니다. 새 앱에서 POST 후 응답을 받지 못하면 ‘결과 모름’으로 보관하며, 저장한 후보를 선택해 같은 내용으로 다시 전송할 수 있습니다.
 
+### 내 제출 확인과 철회 (API-21, API-22)
+
+두 POST 모두 앱의 Bearer APP_TOKEN으로 인증한다. 관리자 토큰이나 토큰 누락은 401이다. ID는 URL에 넣지 않는다. 기기별 계정 인증은 없으며 제출 때 만든 `client_submission_id`를 아는 사람이 조회·철회할 수 있다. 앱은 같은 값을 세션 ID에도 사용하므로 로그, 분석 도구, 공유 화면에 노출하지 않는다. 관리자용 `candidate_id`는 조회 키가 아니다.
+
+**API-21** `POST /v1/candidates/status`
+
+```json
+{"client_submission_ids":["example-a","example-b"]}
+```
+
+```json
+{"submissions":[{"client_submission_id":"example-a","candidate_id":"c-1","status":"approved","reason":"검토 완료","updated_ms":1796000000000,"route":{"route_id":"r-1","status":"active"}}],"unknown":["example-b"]}
+```
+
+- 비어 있지 않은 문자열 1~50개를 배열로 보낸다. 잘못된 입력은 400이다. 중복은 첫 항목만 유지하며 각 배열은 요청 순서를 따른다. 읽기 전용이며 제목·설명·좌표는 반환하지 않는다.
+- 사유와 UTC 밀리초는 마지막 검토 이력을 따른다. 이력이 없으면 null과 제출 시각을 반환한다. 최초 제출 이력도 포함한다.
+- 제출은 submitted → under_review → approved 또는 rejected로 이동한다. 공유 경로 생성만으로는 approved가 바뀌지 않는다. 지도 묶음 발행 시 포함된 승인 제출이 published가 된다. 철회는 withdrawn이다.
+- route는 active 우선, 그다음 가장 최근 생성한 withdrawn이다. needs_review는 제외하고 둘 다 없으면 null이다. null은 현재 공유 가능하다는 뜻이 아니다.
+
+**API-22** `POST /v1/candidates/withdraw`
+
+```json
+{"client_submission_id":"example-a","reason":"잘못 기록함"}
+```
+
+```json
+{"candidate_id":"c-1","status":"withdrawn","deployment_action_required":false,"withdrawn_route_id":"r-1"}
+```
+
+- 사유는 최대 2,000자이며 생략 시 `withdrawn by submitter`다. ID 누락·형식 오류와 사유 오류는 400, 모르는 ID는 404다.
+- 모든 미철회 상태에서 관리자와 같은 트랜잭션으로 연결된 경로까지 철회한다. 이력의 actor는 app이다. 관리자 철회는 admin을 유지한다. 이번에 철회한 공개 경로가 없으면 withdrawn_route_id는 null이다. 재요청은 새 이력을 만들지 않는다.
+- published에서 철회했다면 재요청에도 deployment_action_required가 true다. 관리자가 별도로 기존 배포 묶음을 점검한다.
+
+### GPS 자동 공개 패치 확인
+
+`server/deployments/20261201-gps-auto-publish.patch`는 승인 시 검증에 통과한 GPS 기록점을 곧바로 공유 경로로 만든다. 저장소의 api.py에는 이 변경이 없다. 승인과 관리자 경로 생성은 별도 단계다. 운영 장비에서 다음 명령으로 확인한다.
+
+```sh
+systemctl show sensorae-server -p ExecStart
+grep -nE 'def (_publish_gps|publish_approved_gps)|self[.]_publish_gps[(]' /opt/sensorae-server/api.py
+```
+
+실제 실행 경로가 다르면 해당 파일을 확인한다. 함수와 승인 처리 호출이 함께 있으면 저장소 코드로 교체할 때 자동 공개가 중단된다. 기존 공개 경로는 유지된다. 팀이 정책을 정한 뒤 배포한다. 자세한 절차는 [E 인수인계](../docs/E_HANDOFF.md)를 참조한다.
+
 ### 공유 경로 생성과 조회
 
 현재 발행된 지도 묶음의 `graph.json`, `destinations.json`, `map.json`에 동일한 지도 버전이 있어야 합니다. 관리자 화면에서 승인된 제출을 선택하고 출발 위치와 현장에서 확인한 지점 ID 배열 또는 좌표선을 입력하세요. 지도 위 경로에는 묶음 이름과 별개인 지도 버전을 입력합니다.
@@ -194,6 +238,6 @@ API 로직 시험은 실제 임시 SQLite/파일을 사용합니다. HTTP 처리
 
 ## 데이터 파일
 
-`--data` 폴더 아래 sensor.db와 releases가 생성됩니다. observations, batches, candidates, reviews, releases, settings, deployment_history 테이블을 사용합니다. 원시 관측은 가명 기기 ID로 저장하지만 GPS·MAC·후보 설명 등은 여전히 민감할 수 있으므로 팀의 수집 동의와 보관 정책에 맞게 운영하세요. 앱 키/관리자 키 자체를 DB 레코드에 넣지 않습니다.
+`--data` 폴더 아래 sensor.db와 releases가 생성됩니다. observations, batches, scan_windows, scan_window_batches, candidates, reviews, routes, releases, settings, deployment_history 테이블을 사용합니다. 원시 관측은 가명 기기 ID로 저장하지만 GPS·MAC·후보 설명 등은 여전히 민감할 수 있으므로 팀의 수집 동의와 보관 정책에 맞게 운영하세요. 앱 키/관리자 키 자체를 DB 레코드에 넣지 않습니다.
 
 RF-65 발행 검사는 복사할 파일 내용으로 그래프 양 끝과 목적지의 노드 참조, 세 지도 파일의 버전 일치, 모델의 센서 순서와 각 RSSI 배열의 길이를 확인합니다. 위반하면 HTTP 400을 반환하고 기존 배포 버전과 후보 상태를 유지합니다.
