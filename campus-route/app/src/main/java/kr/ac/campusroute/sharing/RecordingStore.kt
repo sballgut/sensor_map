@@ -24,6 +24,7 @@ class RecordingStore(context: Context) {
     fun mark(id: String, state: String) { val row=read(id);row.addProperty("state",state);write(row) }
     fun prepare(id: String, server: String, title: String, description: String): JsonObject {
         val row=read(id);val body=row["body"].asJsonObject
+        require(row["status"]?.asString!="withdrawn") { "철회한 제출은 다시 보낼 수 없습니다." }
         require(row["state"].asString!="recording") { "먼저 기록을 종료하세요." }
         require(body.getAsJsonArray("position_estimates").size() in 2..5000) { "GPS 기록점이 두 개 이상 필요합니다." }
         if(row.has("server")) require(row["server"].asString==server) { "처음 제출한 서버로 재전송하세요." }
@@ -34,18 +35,21 @@ class RecordingStore(context: Context) {
         }
         return row
     }
+    private fun actions()=SubmissionActions(::all,::read,::write,::refreshStatus)
+    fun refreshStatuses(client: RouteServerClient, ids: List<String>?=null)=actions().refreshStatuses(client,ids)
+    fun withdraw(id: String, client: RouteServerClient, reason: String)=actions().withdraw(id,client,reason)
     fun refreshStatus(id: String, client: RouteServerClient): String {
         val row=read(id)
         require(row.has("server") && row["server"].asString==client.base && row.has("candidate_id")) { "제출한 서버 주소를 사용하세요." }
         // Existing server returns the original ID/current status for an identical immutable request.
         val (candidate,status)=client.submit(row["body"].toString())
         check(candidate==row["candidate_id"].asString) { "서버 제출 번호가 달라 확인을 중단했습니다." }
-        row.addProperty("status",status);row.addProperty("state","submitted");write(row)
+        row.addProperty("status",status);row.addProperty("state","submitted");row.remove("submission_status");row.addProperty("checked_ms",System.currentTimeMillis());write(row)
         return "서버 제출 상태: $status"
     }
     fun send(id: String, client: RouteServerClient, title: String, description: String): String {
         val row=prepare(id,client.base,title,description)
-        if(row.has("candidate_id")) return "이미 제출됨 · ${row["candidate_id"].asString}"
+        if(row.has("candidate_id")) return "이미 제출한 기록입니다."
         require(row["state"].asString!="rejected") { "형식 거부된 기록은 자동으로 재전송하지 않습니다." }
         row.addProperty("state","unknown");write(row)
         try {

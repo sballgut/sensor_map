@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.*
@@ -40,6 +42,7 @@ class MainActivity : ComponentActivity() {
             var paletteId by rememberSaveable { mutableStateOf(appearance.getString("palette", "mint") ?: "mint") }
             val palette = CampusPalette.entries.firstOrNull { it.id == paletteId } ?: CampusPalette.MINT
             var choosingPalette by rememberSaveable { mutableStateOf(false) }
+            var createExpanded by rememberSaveable { mutableStateOf(appearance.getBoolean("createRouteExpanded",false)) }
             MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF2166F3), background = palette.background, surface = Color.White, secondaryContainer = palette.selected, onSecondaryContainer = Color(0xFF303030), surfaceVariant = palette.background, onSurfaceVariant = Color(0xFF555555))) {
                 val app = application as CampusApplication
                 var release by remember { mutableStateOf(app.releases.activeDirectory()) }
@@ -62,7 +65,7 @@ class MainActivity : ComponentActivity() {
                 }
                 val location = rememberDeviceLocation()
                 LaunchedEffect(location.state) { model.updateLocation(location.state) }
-                val displayLocation=location.copy(state=state.location,headingDegrees=location.headingDegrees.takeIf { state.location.canFollow })
+                val displayLocation=location.copy(state=kr.ac.campusroute.location.displayLocation(state.location,android.os.SystemClock.elapsedRealtime()),headingDegrees=location.headingDegrees.takeIf { state.location.canFollow })
                 var tab by rememberSaveable { mutableIntStateOf(0) }
                 var searching by rememberSaveable { mutableStateOf(false) }
                 var creatingRoute by rememberSaveable { mutableStateOf(false) }
@@ -112,9 +115,17 @@ class MainActivity : ComponentActivity() {
                             CampusBottomTabs(tab) { tab=it; model.clearMessage() }
                         }
                         if(!myRecords && !searching && !state.navigating && (tab==0 || state.departureDialog)) {
-                            FilledTonalButton(onClick={createDialog=true},
-                                modifier=Modifier.align(Alignment.TopEnd).padding(end=12.dp,top=if(state.departureDialog) 92.dp else 140.dp)) {
-                                Text("＋ 공유 경로 만들기")
+                            Row(modifier=Modifier.align(Alignment.TopEnd).padding(end=12.dp,top=if(state.departureDialog) 92.dp else 140.dp),
+                                verticalAlignment=Alignment.CenterVertically) {
+                                if(createExpanded) FilledTonalButton(onClick={createDialog=true}) {
+                                    Text("＋ 공유 경로 만들기")
+                                }
+                                FilledTonalIconButton(onClick={
+                                    createExpanded=!createExpanded
+                                    appearance.edit().putBoolean("createRouteExpanded",createExpanded).apply()
+                                },modifier=Modifier.semantics { contentDescription=if(createExpanded) "공유 경로 만들기 접기" else "공유 경로 만들기 펼치기" }) {
+                                    Text(if(createExpanded) "›" else "＋")
+                                }
                             }
                         }
                     }

@@ -35,8 +35,8 @@ fun NavigationScreen(model: CampusViewModel, state: CampusState, location: Devic
     val headingDegrees=location.headingDegrees
     val route = state.route ?: return
     val routePose = routePose(route, state.travelled)
-    val fix=state.location.fix
-    val usable=state.location.canFollow && (fix?.accuracyMetres ?: Double.MAX_VALUE)<=kr.ac.campusroute.routing.GuidanceCriteria.VALID_FIX_MAX_ACCURACY_METRES
+    val fix=location.state.fix
+    val usable=location.state.canFollow && (fix?.accuracyMetres ?: Double.MAX_VALUE)<=kr.ac.campusroute.routing.GuidanceCriteria.VALID_FIX_MAX_ACCURACY_METRES
     val point=fix?.let { projectWgs84(it.latitude,it.longitude,model.campus.originLatitude,model.campus.originLongitude) }
     val pose=routePose.copy(position=point ?: routePose.position,arrived=state.arrived,
         heading=(headingDegrees ?: fix?.bearingDegrees)?.let { Math.toRadians(it) } ?: routePose.heading)
@@ -61,7 +61,7 @@ fun NavigationScreen(model: CampusViewModel, state: CampusState, location: Devic
         renderer.showUserMarker = point != null
         renderer.userMarkerReliable = usable
         renderer.userAccuracyMetres = fix?.accuracyMetres
-        renderer.userHeadingKnown = state.location.canFollow && (headingDegrees != null || fix?.bearingDegrees != null)
+        renderer.userHeadingKnown = location.state.canFollow && (headingDegrees != null || fix?.bearingDegrees != null)
     }
     val accent=if(route.origin==RouteOrigin.SHARED) Color(0xFF16834A) else MaterialTheme.colorScheme.primary
     var recenterKey by remember { mutableIntStateOf(0) }
@@ -107,7 +107,7 @@ fun NavigationScreen(model: CampusViewModel, state: CampusState, location: Devic
                         else "${ceil(pose.nextDistance).toInt()}m · ${pose.instruction}",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
                 }
                 Text("$destination · 남은 거리 ${ceil(pose.remaining).toInt()}m",style=MaterialTheme.typography.bodySmall)
-                locationMessage(state.location).takeIf { it.isNotBlank() }?.let {
+                locationMessage(location.state).takeIf { it.isNotBlank() }?.let {
                     Text(it,style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -131,6 +131,7 @@ fun NavigationScreen(model: CampusViewModel, state: CampusState, location: Devic
                             contentPadding=PaddingValues(4.dp)) { Text("안내 종료",color=MaterialTheme.colorScheme.onSurface,style=MaterialTheme.typography.labelMedium) }
                     }
                     HorizontalDivider(Modifier.padding(horizontal=12.dp))
+                    NavigationServerStatus()
                     footer()
                 }
             }

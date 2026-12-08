@@ -15,6 +15,7 @@ import kotlin.math.roundToInt
 
 data class CampusState(
     val destination: String? = null,
+    val manualDepartureId: String? = null,
     val sharedApproach: Boolean = false,
     /** True while following a shared route that was joined part-way: only the rest of it is being guided. */
     val sharedMidEntry: Boolean = false,
@@ -60,7 +61,7 @@ class CampusViewModel(
         if(id!=null && campus.destinations.none { it.id==id }) return
         if(state.value.navigating || state.value.destination==id) return
         planning?.cancel()
-        mutable.update { it.copy(destination=id,route=null,message=null,sharedStraightLine=null,planning=false,arrived=false,indoorBuildingId=null,departureDialog=false) }
+        mutable.update { it.copy(destination=id,manualDepartureId=null,route=null,message=null,sharedStraightLine=null,planning=false,arrived=false,indoorBuildingId=null,departureDialog=false) }
     }
     fun updateLocation(input: MapLocationState) {
         val location=locationGate.update(input)
@@ -70,7 +71,7 @@ class CampusViewModel(
         if(lastFix?.elapsedRealtimeMs==fix.elapsedRealtimeMs) return
         val point=projectWgs84(fix.latitude,fix.longitude,campus.originLatitude,campus.originLongitude)
         if(!current.navigating) {
-            if(current.departureDialog && current.route==null && !current.planning && location.canFollow &&
+            if(current.departureDialog && current.manualDepartureId==null && current.route==null && !current.planning && location.canFollow &&
                 isValidFix(fix.source,nowElapsedMs()-fix.elapsedRealtimeMs,fix.accuracyMetres)) start(preview=true)
             return
         }
@@ -147,8 +148,20 @@ class CampusViewModel(
     }
     fun requestStart() {
         if(state.value.destination!=null) {
-            mutable.update { it.copy(departureDialog=true,route=null,message=null) }
+            mutable.update { it.copy(departureDialog=true,manualDepartureId=null,route=null,message=null) }
             start(preview=true)
+        }
+    }
+    fun previewFromDeparture(id: String) {
+        val start=campus.destinations.firstOrNull { it.id==id } ?: return
+        val target=campus.destinations.firstOrNull { it.id==state.value.destination } ?: return
+        if(state.value.navigating) return
+        planning?.cancel()
+        mutable.update { it.copy(manualDepartureId=id,departureDialog=true,route=null,planning=true,message=null) }
+        planning=viewModelScope.launch {
+            val result=withContext(planningDispatcher) { planFromNode(campus,start.nodeId,target.nodeId,planner) }
+            mutable.update { it.copy(route=(result as? DepartureResult.Found)?.route,planning=false,
+                message=if(result is DepartureResult.Found) "선택한 출발지 기준 미리보기 · 안내는 실제 현재 위치에서 시작합니다." else problemMessage(result)) }
         }
     }
     fun dismissDeparture() { planning?.cancel(); mutable.update { it.copy(departureDialog=false,planning=false) } }
@@ -186,7 +199,7 @@ class CampusViewModel(
                 return@launch
             }
             follow(result.route,result); lastFix=null
-            mutable.update { it.copy(departureDialog=false,route=result.route,navigating=true,mapPreview=false,travelled=0.0,offRoute=false,arrived=false,planning=false,message=approachNotice,indoorBuildingId=null) }
+            mutable.update { it.copy(manualDepartureId=null,departureDialog=false,route=result.route,navigating=true,mapPreview=false,travelled=0.0,offRoute=false,arrived=false,planning=false,message=approachNotice,indoorBuildingId=null) }
             updateLocation(state.value.location)
         }
     }

@@ -61,6 +61,8 @@ fun RouteExchangeScreen(model: CampusViewModel,state: CampusState,onBack:()->Uni
     var destinationFilter by remember { mutableStateOf<String?>(null) }
     var tab by remember { mutableIntStateOf(if(initiallyRecords) 1 else 0) }
     var submitting by remember { mutableStateOf<JsonObject?>(null) }
+    var withdrawing by remember { mutableStateOf<String?>(null) }
+    var withdrawReason by remember { mutableStateOf("") }
     var deleting by remember { mutableStateOf<String?>(null) }
     var segmentIndex by remember { mutableIntStateOf(0) }
     var title by remember { mutableStateOf("") }
@@ -79,7 +81,7 @@ fun RouteExchangeScreen(model: CampusViewModel,state: CampusState,onBack:()->Uni
         scope.launch {
             busy=true;message=null
             try { block() } catch(e: CancellationException) { throw e }
-            catch(e: Exception) { message=e.message ?: "요청 실패 · 연결을 확인하세요" }
+            catch(e: Exception) { message=if(e is java.io.IOException) "팀 서버에 연결할 수 없습니다. 저장된 상태를 표시합니다." else if(e is RouteServerException) e.message else "요청을 완료하지 못했습니다. 서버 설정과 응답을 확인하세요." }
             finally { busy=false;rows=records.all() }
         }
     }
@@ -87,6 +89,11 @@ fun RouteExchangeScreen(model: CampusViewModel,state: CampusState,onBack:()->Uni
         val c=RouteServerClient(server,token)
         settings.edit().putString("url",c.base).apply();RouteServerSession.server=c.base;RouteServerSession.token=token
         return c
+    }
+    LaunchedEffect(tab,token,server) {
+        if(tab==1 && token.isNotBlank() && !busy && (Build.VERSION.SDK_INT<37 || context.checkSelfPermission("android.permission.ACCESS_LOCAL_NETWORK")==PackageManager.PERMISSION_GRANTED)) {
+            operation { val c=client();message=withContext(Dispatchers.IO) { records.refreshStatuses(c) } }
+        }
     }
     val entries=catalog?.routes.orEmpty().map { it.searchEntry() }
     val here=remember(state.location) { model.validPosition() }
@@ -179,6 +186,7 @@ fun RouteExchangeScreen(model: CampusViewModel,state: CampusState,onBack:()->Uni
                 }
         } else {
             item(key="record-info") { Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            TextButton(enabled=!busy,onClick={if(ready()) operation { val c=client();message=withContext(Dispatchers.IO) { records.refreshStatuses(c) } }}) { Text("내 제출 새로고침") }
             if(rows.isEmpty()) Text("아직 저장한 경로가 없어요. 지도에서 공유 경로 만들기로 기록한 뒤 종료하면 여기에 표시됩니다.",Modifier.padding(vertical=16.dp))
             Text("실제 GPS 이동 기록만 제출합니다. 서버 접수와 관리자 공개는 별개입니다.",style=MaterialTheme.typography.bodySmall)
             } }
@@ -187,8 +195,19 @@ fun RouteExchangeScreen(model: CampusViewModel,state: CampusState,onBack:()->Uni
                     val status=row["state"].asString
                     Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(24.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)) { Column(Modifier.padding(20.dp)) {
                         Text(body["title"].asString,style=MaterialTheme.typography.titleMedium)
-                        val label=when(status) { "recording" -> if(active==id) "기록 중" else "중단된 기록"; "submitted" -> "서버 제출됨 · ${row["status"]?.asString ?: "공개 대기"}"; "unknown" -> "응답 미확인 · 같은 내용으로 재전송 가능"; "rejected" -> "서버 형식 거부"; "queued" -> "제출 대기"; else -> "기기에 보관 중" }
+                        val label=when(status) { "recording" -> if(active==id) "기록 중" else "중단된 기록"; "submitted" -> "서버 제출됨 · ${submissionLabel(row["status"]?.asString)}"; "unknown" -> "응답 미확인 · 같은 내용으로 재전송 가능"; "rejected" -> "서버 형식 거부"; "queued" -> "제출 대기"; else -> "기기에 보관 중" }
                         Text("GPS ${body.getAsJsonArray("position_estimates").size()}점 · $label")
+                        val detail=row.getAsJsonObject("submission_status")
+                        if(row["server_unknown"]?.asBoolean==true) Text("서버에 없음 · 기기 기록은 유지됩니다.",style=MaterialTheme.typography.bodySmall)
+                        detail?.get("reason")?.takeUnless { it.isJsonNull || it.asString.isBlank() }?.let { Text("사유: "+it.asString,style=MaterialTheme.typography.bodySmall) }
+                        if(row.has("candidate_id")) Text(when {
+                            row["status"]?.asString=="withdrawn" -> "철회됨 · 다시 제출할 수 없습니다."
+                            row["server_unknown"]?.asBoolean==true -> "공개 여부 미확인 · 이전 상태 보관 중"
+                            detail==null -> "공개 여부 미확인"
+                            detail.get("route")?.takeUnless { it.isJsonNull }?.asJsonObject?.get("status")?.asString=="active" -> "공개 중"
+                            else -> "공개 중 아님"
+                        },style=MaterialTheme.typography.bodySmall)
+                        row["checked_ms"]?.let { Text("마지막 확인 · "+java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT).format(java.util.Date(it.asLong)),style=MaterialTheme.typography.labelSmall) }
                         Row {
                             TextButton(enabled=!busy && active!=id && !row.has("candidate_id") && status!="rejected",onClick={
                                 if(status=="recording") records.mark(id,"ready")
@@ -196,8 +215,11 @@ fun RouteExchangeScreen(model: CampusViewModel,state: CampusState,onBack:()->Uni
                                 submitting=records.read(id);segmentIndex=0;title=body["title"].asString;description=body["description"].asString
                             }) { Text("검토·제출") }
                             if(row.has("candidate_id")) TextButton(enabled=!busy,onClick={if(ready()) operation {
-                                val c=client();message=withContext(Dispatchers.IO) { records.refreshStatus(id,c) }
+                                val c=client();message=withContext(Dispatchers.IO) { records.refreshStatuses(c,listOf(id)) }
                             }}) { Text("상태 확인") }
+                        }
+                        Row {
+                            if(row.has("candidate_id") && row["status"]?.asString!="withdrawn") TextButton(enabled=!busy,onClick={withdrawing=id;withdrawReason="";message=null}) { Text("제출 철회",color=MaterialTheme.colorScheme.error) }
                             TextButton(enabled=!busy && active!=id,onClick={deleting=id}) { Text("기기에서 삭제") }
                         }
                     } }
@@ -231,6 +253,15 @@ fun RouteExchangeScreen(model: CampusViewModel,state: CampusState,onBack:()->Uni
             onBack()
         }}) { Text("동의하고 제출") }},dismissButton={TextButton(enabled=!busy,onClick={submitting=null}) { Text("취소") }})
     }
+    withdrawing?.let { id -> AlertDialog(onDismissRequest={if(!busy) withdrawing=null},title={Text("제출을 철회할까요?")},text={Column {
+        Text("철회는 되돌릴 수 없고 공개 경로도 내려갑니다. 기기 기록은 남으며 서버의 위치 기록점은 철회 후 30일 뒤 삭제됩니다.")
+        OutlinedTextField(withdrawReason,{withdrawReason=it.take(2000)},label={Text("사유 (선택)")},enabled=!busy,maxLines=3)
+        message?.let { Text(it,style=MaterialTheme.typography.bodySmall) }
+    }},confirmButton={TextButton(enabled=!busy,onClick={if(ready()) operation {
+        val c=client()
+        withContext(Dispatchers.IO) { records.withdraw(id,c,withdrawReason)?.let { shared.markWithdrawn(setOf(it)) } }
+        withdrawing=null;message="제출을 철회했습니다. 기기 기록은 보관됩니다."
+    }}) { Text("철회") }},dismissButton={TextButton(enabled=!busy,onClick={withdrawing=null}) { Text("취소") }}) }
     deleting?.let { id -> AlertDialog(onDismissRequest={deleting=null},title={Text("기기 기록 삭제")},text={Text("기기의 기록만 삭제합니다. 이미 제출한 서버 기록이나 공개 경로는 삭제되지 않습니다.")},confirmButton={TextButton(onClick={operation { withContext(Dispatchers.IO) { records.delete(id) };deleting=null }},enabled=!busy) { Text("삭제") }},dismissButton={TextButton(onClick={deleting=null}) { Text("취소") }}) }
     if(tokenDialog) AlertDialog(onDismissRequest={tokenDialog=false;tokenDraft=""},
         title={Text("서버 토큰 설정")},
@@ -263,4 +294,8 @@ fun RouteExchangeScreen(model: CampusViewModel,state: CampusState,onBack:()->Uni
         }) {Text(if(saveToken) "저장하고 적용" else "적용")}},
         dismissButton={TextButton(onClick={tokenDialog=false;tokenDraft=""}) {Text("취소")}})
 
+}
+
+internal fun submissionLabel(status: String?) = when(status) {
+    "submitted" -> "접수됨"; "under_review" -> "검토 중"; "approved" -> "승인됨"; "rejected" -> "거절됨"; "published" -> "공개됨"; "withdrawn" -> "철회됨"; else -> "상태 미확인"
 }

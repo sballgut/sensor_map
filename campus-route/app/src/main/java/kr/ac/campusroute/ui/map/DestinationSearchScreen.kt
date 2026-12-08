@@ -26,7 +26,7 @@ import kr.ac.campusroute.ui.CampusViewModel
 import org.json.JSONArray
 
 @Composable
-fun DestinationSearchScreen(model: CampusViewModel, onBack: () -> Unit, onSelected: (String) -> Unit) {
+fun DestinationSearchScreen(model: CampusViewModel, onBack: () -> Unit, onSelected: (String) -> Unit, selectingDeparture: Boolean = false) {
     val context = LocalContext.current
     val preferences = remember(context) { context.getSharedPreferences("destination_search", Context.MODE_PRIVATE) }
     val destinations = model.campus.destinations
@@ -63,7 +63,7 @@ fun DestinationSearchScreen(model: CampusViewModel, onBack: () -> Unit, onSelect
                 }
                 OutlinedTextField(
                     value=query, onValueChange={ query=it },
-                    placeholder={ Text("어디로 갈까요?") }, singleLine=true,
+                    placeholder={ Text(if(selectingDeparture) "출발할 장소를 선택하세요" else "어디로 갈까요?") }, singleLine=true,
                     modifier=Modifier.weight(1f).focusRequester(focus),
                     shape=RoundedCornerShape(28.dp),
                     keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),

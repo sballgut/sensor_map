@@ -45,6 +45,20 @@ class CampusViewModelTest {
         return model
     }
 
+    @Test fun manualDeparturePreviewsWithoutLocationAndGuidanceReplansFromRealFix() {
+        val model=model();model.select("goal");model.previewFromDeparture("far")
+        assertEquals("far",model.state.value.manualDepartureId)
+        assertNotNull(model.state.value.route)
+        assertFalse(model.state.value.navigating)
+        model.start()
+        assertFalse(model.state.value.navigating)
+        model.at(50.0,0.0)
+        assertEquals("far",model.state.value.manualDepartureId)
+        model.start()
+        assertTrue(model.state.value.navigating)
+        assertNull(model.state.value.manualDepartureId)
+        assertEquals(250.0,model.state.value.route!!.totalDistance,.01)
+    }
     @Test fun previewLeavesReleaseUnlockedAndOrdinaryNavigationLocksUntilEnd() {
         val owners = mutableSetOf<Any>()
         val model = CampusViewModel(campus, nowElapsedMs={now}, planningDispatcher=UnconfinedTestDispatcher(),

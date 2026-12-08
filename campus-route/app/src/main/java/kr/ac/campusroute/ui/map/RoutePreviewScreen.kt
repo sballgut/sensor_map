@@ -31,6 +31,11 @@ fun RoutePreviewScreen(model: CampusViewModel, state: CampusState, location: Dev
     val store=remember(context,model.campus) { SharedRouteStore(context,model.campus) }
     var routes by remember { mutableStateOf(store.entries()) }
     var selectedId by remember(state.destination) { mutableStateOf<String?>(null) }
+    var selectingDeparture by remember { mutableStateOf(false) }
+    if(selectingDeparture) {
+        DestinationSearchScreen(model,onBack={selectingDeparture=false},onSelected={model.previewFromDeparture(it);selectedId=null;selectingDeparture=false},selectingDeparture=true)
+        return
+    }
     var exchange by remember { mutableStateOf(false) }
     var show3d by remember { mutableStateOf(false) }
     // Withdrawn and unusable routes are not offered here; the shared-routes tab lists them with the reason.
@@ -55,12 +60,17 @@ fun RoutePreviewScreen(model: CampusViewModel, state: CampusState, location: Dev
                 Surface(shape=RoundedCornerShape(16.dp),border=BorderStroke(1.dp,Color(0xFFE3E5E8))) {
                     Row(Modifier.fillMaxWidth().padding(start=14.dp),verticalAlignment=Alignment.CenterVertically) {
                         Text("●",color=Color(0xFF16834A))
-                        Text(" 현재 위치",Modifier.weight(1f),maxLines=1)
+                        Text(state.manualDepartureId?.let { id -> model.campus.destinations.firstOrNull { it.id==id }?.name } ?: "현재 위치",Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis)
                         Text(" → ",color=Color.Gray)
                         Text(destination,Modifier.weight(1.5f),maxLines=1,overflow=TextOverflow.Ellipsis)
                         TextButton(onClick=model::dismissDeparture) { Text("닫기") }
                     }
                 }
+                Row {
+                    TextButton(onClick={selectingDeparture=true}) { Text("출발지 변경") }
+                    if(state.manualDepartureId!=null) TextButton(onClick=model::requestStart) { Text("현재 위치 사용") }
+                }
+                if(state.manualDepartureId!=null) Text("직접 선택한 출발지 · 미리보기 전용\n안내 시작 시 실제 현재 위치에서 다시 찾습니다.",style=MaterialTheme.typography.bodySmall)
 
             }
         }
@@ -68,7 +78,7 @@ fun RoutePreviewScreen(model: CampusViewModel, state: CampusState, location: Dev
             key(displayedRoute,mapKey) {
                 CampusMapPanel(model.campus,displayedRoute,selected?.shared?.destinationId ?: state.destination,location.state,Modifier.fillMaxSize(),
                     onDestinationSelected={},onRequestLocation=location.requestPermission,onOpenLocationSettings=location.openSettings,
-                    permissionDenied=location.denied,headingDegrees=location.headingDegrees,initiallyFollowing=!fullRoute,initially3d=show3d,on3dChanged={show3d=it},bottomOverlayInset=overlayInset)
+                    permissionDenied=location.denied,headingDegrees=location.headingDegrees,initiallyFollowing=!fullRoute && state.manualDepartureId==null,initially3d=show3d,on3dChanged={show3d=it},bottomOverlayInset=overlayInset)
             }
             if(state.planning) CircularProgressIndicator(Modifier.align(Alignment.Center))
 

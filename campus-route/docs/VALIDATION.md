@@ -314,3 +314,24 @@ Android 단위 테스트 327개, 서버 단위 테스트 35개 통과. 일반 �
 - 병합 소스를 별도 작업 폴더에 복사해 두 앱의 assembleDebug와 testDebugUnitTest를 실행했다. 모두 성공했다. 통합 앱 lintDebug는 오류 0건, 경고 21건이었다. Windows에서 지도 도구 시험은 Python UTF-8 모드로 실행했다.
 - 코드로 설치 지도 우선 로딩과 내장 지도 대체, 지도 버전별 화면 상태, 안내 중 업데이트·복구 잠금, 수집 서비스와 권한, 소스·시험 연결 및 화면 호출부를 확인했다.
 - 홈 수집 버튼은 지도·목적지 패널 영역과 하단 탭 사이에 별도 행으로 배치된다. 실제 기기에서 화면 겹침, 동의·권한 거부 흐름, 지도 교체와 복구 동작은 이번에 검증하지 않았다.
+
+## 2026-12-08 D 화면 보완 (`work/d-screens`)
+
+- 기준 `d8b55be`에서 지도/팔레트/하단 탭/경로 카드 구조를 유지하고 출발지 변경, 위치 표시 상태, 안내 상태 줄, 내 제출 조회·철회를 추가했다. 상세 인계는 `D_HANDOFF.md`.
+- 통합 앱 `testDebugUnitTest`: 333개, 실패/오류 0. 새 시험 6개: 수동 출발 미리보기와 실제 위치 재계산, 위치 만료 경계 및 실제 fix 시각, HTTP 상태 조회 50개 분할/서버 분리/unknown, 404 대체, 철회 실패 상태 보존 및 성공 처리.
+- 통합 앱 `assembleDebug`, `lintDebug`: 성공. 첫 임시 검증의 SDK 경로 이스케이프 오류는 검증 환경에서 수정한 후 다시 통과했다.
+- A/E 앱 `testDebugUnitTest`, `assembleDebug`: 성공. A/E 소스 변경 없음.
+- 지도 Python 도구: `python -X utf8 -m unittest discover -s tools -p 'test_*.py' -v`, 8개 통과. Windows 기본 cp949 실행은 인코딩 오류가 있어 UTF-8 모드로 검증했다.
+- 위치 추정/경로 정책, `server/`, `android/`는 변경하지 않았다.
+- 서버에 새 조회·철회 API가 없으므로 가짜 HTTP 서버로 앱 계약을 검사했다. 라즈베리파이 실서버와 폰 UI/권한 동작은 미검증이다.
+- GitHub push, USB 설치는 하지 않았다. 로그/시험 보고서와 APK는 저장소 밖 `outputs/D_screens_verification_20261208/`에 둔다.
+- 최종 표시 문구 수정 이후 `assembleDebug`, `lintDebug --offline` 재검증 성공. Lint 오류 0건, 경고 29건(의존성 업데이트 권고, 기존 Java View 접근성·문자열·KTX 등의 항목 포함).
+
+### 지도 오버레이 접기·펼치기
+- 공유 경로 만들기와 지도 출처에 독립적인 접기·펼치기 조작 및 상태 저장 추가. 지도/경로 계산 변경 없음.
+- testDebugUnitTest 333 개, 실패 0 개. assembleDebug 및 lintDebug 성공. 기기 터치·레이아웃은 미검증.
+- 결과: outputs/Map_fold_20261208/CampusRoute_MapFold.apk (저장소 밖).
+
+### feature-app_main 업로드 준비
+- 원격의 팀원 서버 변경 3522174 위에 D UI 변경을 충돌 없이 재배치했다. 서버 상태 조회·철회 API 요청/응답을 대조했다.
+- 서버 전체 unittest 48개 통과. Android 소스는 기존 333개 시험/빌드/lint 검증 이후 변경 없음. 라즈베리파이 실배포는 미확인.

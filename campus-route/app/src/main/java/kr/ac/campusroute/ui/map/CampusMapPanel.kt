@@ -129,9 +129,9 @@ fun locationMessage(state: MapLocationState, denied: Boolean = false): String {
         LocationCondition.WAITING -> "현재 위치 수신 대기 · 실외에서 잠시 기다려 주세요"
         LocationCondition.VALID -> "$sourceLabel · ${state.ageSeconds ?: 0}초 전$accuracy"
         LocationCondition.UNCERTAIN -> "위치 불확실${if(state.fix?.approximate==true) " (대략적 위치)" else ""}$accuracy"
-        LocationCondition.STALE -> ""
+        LocationCondition.STALE -> "위치 오래됨 · 최근 위치를 기다리는 중"
         LocationCondition.DISABLED -> "기기 위치 서비스 꺼짐 · 실시간 위치 아님"
-        LocationCondition.UNAVAILABLE -> "위치 제공자 사용 불가 · 현재 위치 없음"
+        LocationCondition.UNAVAILABLE -> "위치 확인 불가 · 현재 위치 없음"
         LocationCondition.PAUSED -> "위치 갱신 일시 중지 · 실시간 위치 아님"
     }
 }
@@ -231,18 +231,29 @@ fun MapAttribution() {
     val uri = LocalUriHandler.current
     val context=androidx.compose.ui.platform.LocalContext.current
     val preferences=remember { context.getSharedPreferences("appearance",android.content.Context.MODE_PRIVATE) }
-    var expanded by remember { mutableStateOf(preferences.getBoolean("attributionExpanded",true)) }
+    var expanded by remember { mutableStateOf(preferences.getBoolean("attributionExpanded",false)) }
     var open by remember { mutableStateOf(false) }
     DisposableEffect(preferences) {
         val listener=android.content.SharedPreferences.OnSharedPreferenceChangeListener { _,key ->
-            if(key=="attributionExpanded") expanded=preferences.getBoolean(key,true)
+            if(key=="attributionExpanded") expanded=preferences.getBoolean(key,false)
         }
         preferences.registerOnSharedPreferenceChangeListener(listener)
         onDispose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
     }
     Surface(color = Color.White.copy(alpha = 0.92f)) {
-        Text(if(expanded) "© OpenStreetMap contributors · ODbL" else "ⓘ 지도 출처",
-            Modifier.clickable { open=true }.padding(6.dp), style = MaterialTheme.typography.labelSmall)
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            if(expanded) {
+                Text("© OpenStreetMap contributors · ODbL",
+                    Modifier.weight(1f,fill=false).clickable { open=true }.padding(6.dp),style=MaterialTheme.typography.labelSmall)
+                IconButton(onClick={expanded=false;preferences.edit().putBoolean("attributionExpanded",false).apply()},
+                    modifier=Modifier.semantics { contentDescription="지도 출처 접기" }) { Text("‹") }
+            } else {
+                TextButton(onClick={expanded=true;preferences.edit().putBoolean("attributionExpanded",true).apply()},
+                    contentPadding=PaddingValues(horizontal=8.dp,vertical=0.dp)) {
+                    Text("ⓘ 지도 출처 ›",style=MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
     }
     if(open) AlertDialog(onDismissRequest={open=false},title={Text("지도 출처")},
         text={Text("© OpenStreetMap contributors · ODbL")},
