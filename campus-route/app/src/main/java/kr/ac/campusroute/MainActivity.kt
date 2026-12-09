@@ -42,6 +42,7 @@ class MainActivity : ComponentActivity() {
             var paletteId by rememberSaveable { mutableStateOf(appearance.getString("palette", "mint") ?: "mint") }
             val palette = CampusPalette.entries.firstOrNull { it.id == paletteId } ?: CampusPalette.MINT
             var choosingPalette by rememberSaveable { mutableStateOf(false) }
+            var showSensors by rememberSaveable { mutableStateOf(false) }
             var createExpanded by rememberSaveable { mutableStateOf(appearance.getBoolean("createRouteExpanded",false)) }
             MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF2166F3), background = palette.background, surface = Color.White, secondaryContainer = palette.selected, onSecondaryContainer = Color(0xFF303030), surfaceVariant = palette.background, onSurfaceVariant = Color(0xFF555555))) {
                 val app = application as CampusApplication
@@ -97,7 +98,7 @@ class MainActivity : ComponentActivity() {
                             HorizontalDivider(Modifier.padding(horizontal=12.dp))
                             BleRoutePanel(model,state)
                         }
-                        else if (state.departureDialog) kr.ac.campusroute.ui.map.RoutePreviewScreen(model,state,displayLocation)
+                        else if (state.departureDialog) kr.ac.campusroute.ui.map.RoutePreviewScreen(model,state,displayLocation,showSensors)
                         else if (searching) DestinationSearchScreen(model, onBack={ searching=false;creatingRoute=false }, onSelected={
                             searching=false
                             model.select(it)
@@ -105,7 +106,7 @@ class MainActivity : ComponentActivity() {
                         })
                         else Column(Modifier.fillMaxSize()) {
                             Box(Modifier.weight(1f).fillMaxWidth()) {
-                                if(tab==0) HomeScreen(model,state,displayLocation,onSearch={ searching=true },onAppearance={ choosingPalette=true })
+                                if(tab==0) HomeScreen(model,state,displayLocation,showSensors=showSensors,onSearch={ searching=true },onAppearance={ choosingPalette=true })
                                 else SharedRoutesScreen(model,state,displayLocation)
                             }
                             if (tab == 0) TextButton(onClick = {
@@ -115,8 +116,9 @@ class MainActivity : ComponentActivity() {
                             CampusBottomTabs(tab) { tab=it; model.clearMessage() }
                         }
                         if(!myRecords && !searching && !state.navigating && (tab==0 || state.departureDialog)) {
-                            Row(modifier=Modifier.align(Alignment.TopEnd).padding(end=12.dp,top=if(state.departureDialog) 92.dp else 140.dp),
-                                verticalAlignment=Alignment.CenterVertically) {
+                            Column(modifier=Modifier.align(Alignment.TopEnd).padding(end=12.dp,top=if(state.departureDialog) 92.dp else 140.dp),
+                                horizontalAlignment=Alignment.End) {
+                                Row(verticalAlignment=Alignment.CenterVertically) {
                                 if(createExpanded) FilledTonalButton(onClick={createDialog=true}) {
                                     Text("＋ 공유 경로 만들기")
                                 }
@@ -126,6 +128,8 @@ class MainActivity : ComponentActivity() {
                                 },modifier=Modifier.semantics { contentDescription=if(createExpanded) "공유 경로 만들기 접기" else "공유 경로 만들기 펼치기" }) {
                                     Text(if(createExpanded) "›" else "＋")
                                 }
+                                }
+                                FilledTonalButton(onClick={ showSensors=!showSensors }) { Text(if(showSensors) "센서 표시 끄기" else "센서 표시") }
                             }
                         }
                     }

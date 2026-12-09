@@ -45,6 +45,9 @@ public final class TeamBridge {
             catch(RuntimeException error){reportError("observation_window",error);}
         }
     }
+    public synchronized RssiPattern patternAt(long elapsedMs) {
+        return RssiPattern.from(window, elapsedMs);
+    }
     public synchronized List<Observation> snapshot(){
         List<Observation> copy=new ArrayList<>();
         for(Observation o:window)copy.add(copyObservation(o));
