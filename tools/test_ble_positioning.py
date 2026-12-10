@@ -62,6 +62,30 @@ class SharedKnnCaseTests(unittest.TestCase):
                 pattern = bp.build_pattern(case["observations"], case["end_ms"])
                 self.assertEqual(pattern, case["expected"])
 
+    def test_rssi_range_matches_the_fixture(self):
+        declared = self.fixture["rssi_range"]
+        self.assertEqual((declared["min"], declared["max"]), (bp.RSSI_MIN, bp.RSSI_MAX))
+
+    def test_rssi_filter_cases(self):
+        # Same steps as the phone: keep the usable RSSI range, then build the pattern.
+        cases = self.fixture["rssi_filter_cases"]
+        self.assertEqual(len(cases), 3)
+        for case in cases:
+            with self.subTest(case["name"]):
+                pattern = bp.build_pattern(bp.keep_usable_rssi(case["observations"]), case["end_ms"])
+                self.assertEqual(pattern, case["expected"])
+                if "model" in case:
+                    model = bp.KnnModel.from_dict(self.fixture["models"][case["model"]])
+                    result = bp.estimate(model, pattern, self.origin)
+                    self.assertEqual(result.status, case["expected_status"])
+                    self.assertEqual(result.received_count, case["expected_received_count"])
+
+    def test_usable_rssi_bounds(self):
+        for value, kept in ((-104, True), (-105, False), (0, True), (1, False), (-104.5, False),
+                            (True, False), (None, False), ("-60", False)):
+            with self.subTest(value=value):
+                self.assertIs(bp.usable_rssi(value), kept)
+
     def test_sensor_id_cases(self):
         for case in self.fixture["sensor_id_cases"]:
             with self.subTest(repr(case["input"])):

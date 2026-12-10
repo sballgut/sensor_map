@@ -17,6 +17,11 @@ EARTH_RADIUS_M = 6_371_000.0
 WINDOW_MS = 10_000
 MIN_UNCERTAINTY_M = 10.0
 MAX_VALID_UNCERTAINTY_M = 50.0
+# Usable RSSI range, the same as server/knn/train.py (``-104 <= rssi <= 0``), which makes
+# the published model. Packets outside it are dropped before the pattern is built (phone:
+# positioning/RssiFilter.kt). The shared fixture declares the same range (``rssi_range``).
+RSSI_MIN = -104
+RSSI_MAX = 0
 
 # Same patterns and aliases as android/.../SensorIdentity.java. Java's \s, \d
 # and CASE_INSENSITIVE (without UNICODE_CASE) are ASCII-only, hence re.ASCII.
@@ -50,6 +55,20 @@ def elapsed_ms(elapsed_ns: int) -> int:
     """Java ``long`` division by 1_000_000 (truncates toward zero)."""
     quotient = abs(elapsed_ns) // 1_000_000
     return quotient if elapsed_ns >= 0 else -quotient
+
+
+def usable_rssi(rssi: Any) -> bool:
+    """True when a packet RSSI is inside [RSSI_MIN, RSSI_MAX] (both ends included)."""
+    return not isinstance(rssi, bool) and isinstance(rssi, (int, float)) and RSSI_MIN <= rssi <= RSSI_MAX
+
+
+def keep_usable_rssi(observations: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """The step before build_pattern: drop packets whose RSSI is outside the usable range.
+
+    A sensor heard only below RSSI_MIN is then absent from the pattern (unreceived), as in
+    the model built by server/knn/train.py.
+    """
+    return [row for row in observations if usable_rssi(row.get("rssi"))]
 
 
 def median(values: Sequence[float]) -> float:

@@ -1,7 +1,8 @@
 {
-  "_comment": "SYNTHETIC test data, made up by hand for B positioning tests. Not real collected data; contains no real session, device or token values. Read by tools/test_ble_positioning.py and the phone unit tests (same file); pattern_cases are also run through A's android RssiPattern.java by RssiPatternParityTest. knn_cases: neighbors are 0-based fingerprint indices; distances_db null means no compared sensor; status no_model means no estimate is made (no PositionEstimate). Spec rows come from B_TASK.md section 2.4.",
+  "_comment": "SYNTHETIC test data, made up by hand for B positioning tests. Not real collected data; contains no real session, device or token values. Read by tools/test_ble_positioning.py and the phone unit tests (same file); pattern_cases are run through A's android RssiPattern.java on the phone (KnnFixtureTest) and build_pattern on the PC. rssi_range is the usable RSSI range of server/knn/train.py; rssi_filter_cases drop packets outside it before the pattern is built (phone: keepUsableRssi then RssiPattern.from; PC: keep_usable_rssi then build_pattern). knn_cases: neighbors are 0-based fingerprint indices; distances_db null means no compared sensor; status no_model means no estimate is made (no PositionEstimate). Spec rows come from B_TASK.md section 2.4.",
   "origin": {"latitude": 36.6285, "longitude": 127.4565},
   "tolerance": {"position_m": 0.5, "uncertainty_m": 0.1, "distance_db": 0.005},
+  "rssi_range": {"min": -104, "max": 0},
   "models": {
     "spec_example": {
       "model_version": "synthetic-spec-example",
@@ -224,6 +225,45 @@
           {"sensor_id": "sensor 03", "rssi_median": -60.0, "count": 3, "age_ms": 4000}
         ]
       }
+    }
+  ],
+  "rssi_filter_cases": [
+    {
+      "name": "-104 is kept and -105 dropped; 0 is kept and 1 dropped",
+      "end_ms": 50000,
+      "observations": [
+        {"sensor_id": "sensor 01", "rssi": -104, "elapsed_ns": 49000000000},
+        {"sensor_id": "sensor 02", "rssi": -105, "elapsed_ns": 49000000000},
+        {"sensor_id": "sensor 07", "rssi": 0, "elapsed_ns": 48000000000},
+        {"sensor_id": "sensor 08", "rssi": 1, "elapsed_ns": 48000000000}
+      ],
+      "expected": {"window_end_ms": 50000, "sensors": [
+        {"sensor_id": "sensor 01", "rssi_median": -104, "count": 1, "age_ms": 1000},
+        {"sensor_id": "sensor 07", "rssi_median": 0, "count": 1, "age_ms": 2000}
+      ]}
+    },
+    {
+      "name": "same sensor at -100 and -110: only -100 is kept (unfiltered median would be -105, count 2)",
+      "end_ms": 50000,
+      "observations": [
+        {"sensor_id": "sensor 01", "rssi": -100, "elapsed_ns": 45000000000},
+        {"sensor_id": "sensor 01", "rssi": -110, "elapsed_ns": 49000000000}
+      ],
+      "expected": {"window_end_ms": 50000, "sensors": [
+        {"sensor_id": "sensor 01", "rssi_median": -100, "count": 1, "age_ms": 5000}
+      ]}
+    },
+    {
+      "name": "only weak sensors heard: empty pattern, unknown",
+      "end_ms": 50000,
+      "observations": [
+        {"sensor_id": "sensor 01", "rssi": -106, "elapsed_ns": 47000000000},
+        {"sensor_id": "sensor 07", "rssi": -120, "elapsed_ns": 49000000000}
+      ],
+      "expected": {"window_end_ms": 50000, "sensors": []},
+      "model": "spec_example",
+      "expected_status": "unknown",
+      "expected_received_count": 0
     }
   ],
   "sensor_id_cases": [

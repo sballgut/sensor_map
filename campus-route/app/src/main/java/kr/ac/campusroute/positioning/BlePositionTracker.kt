@@ -79,8 +79,9 @@ class BlePositionTracker(
         if (!sameSession(mutable.value, sessionId, mode)) mutable.value = BlePositionView.Inactive
         val loaded = modelFor(activeDirectory())
         val window = observations.filter { it.session_id == sessionId && it.mode == mode }
-        // A's pattern (B_TASK.md 2.2); the window ends at the newest observation of the window.
-        val pattern = RssiPattern.from(window, last.elapsed_ns / 1_000_000L)
+        // Drop RSSI outside the model's range (server/knn/train.py), then A's pattern (B_TASK.md 2.2).
+        // The window still ends at the newest observation of the window, whatever its RSSI.
+        val pattern = RssiPattern.from(keepUsableRssi(window), last.elapsed_ns / 1_000_000L)
         val ready = loaded as? LoadedModel.Ready
         val estimate = ready?.let { estimateKnn(it.model, pattern.medians(), it.origin) }
         if (!isRunning()) {

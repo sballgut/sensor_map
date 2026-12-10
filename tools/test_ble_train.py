@@ -367,13 +367,36 @@ class EndToEndTests(unittest.TestCase):
         self.assertLess(bp.haversine_m(result.latitude, result.longitude, *PLACES["B"][0]), 0.5)
 
     def test_values_at_or_below_missing_rssi_are_kept_and_reported(self):
+        # With the default -105 the RSSI range (-104..0) keeps every median above it; a
+        # custom --missing-rssi inside the range can still meet received medians.
         observations, windows = combine(
-            session("train-weak", "A", signature={"sensor 01": -105, "sensor 02": -110}))
-        model, report, _ = bt.run(observations, windows, ORIGIN, "synthetic-001", [])
+            session("train-weak", "A", signature={"sensor 01": -100, "sensor 02": -103}))
+        model, report, _ = bt.run(observations, windows, ORIGIN, "synthetic-001", [], missing_rssi=-100)
         # rssi + offset % 2 over offsets 1, 4, 8 gives medians equal to the base value.
-        self.assertEqual({tuple(f["rssi"]) for f in model["fingerprints"]}, {(-105.0, -110.0)})
+        self.assertEqual({tuple(f["rssi"]) for f in model["fingerprints"]}, {(-100.0, -103.0)})
         self.assertEqual(report["limits"], {"received_median_equal_to_missing_rssi": 3,
                                             "received_median_below_missing_rssi": 3})
+
+    def test_rssi_outside_the_range_is_dropped_before_the_pattern(self):
+        # sensor 03 heard only at -110/-109: never in a pattern, so not in the model.
+        observations, windows = combine(
+            session("train-a", "A", signature={"sensor 01": -60, "sensor 03": -110}),
+            session("train-weak-only", "B", signature={"sensor 07": -106}, start_ns=500 * SEC))
+        model, report, _ = bt.run(observations, windows, ORIGIN, "synthetic-001", [])
+        self.assertEqual(model["sensor_order"], ["sensor 01"])
+        self.assertEqual(len(model["fingerprints"]), 3)
+        self.assertEqual(report["windows"]["train_skipped"], {"no_sensor_received": 3})
+        self.assertEqual(report["excluded"]["observation_rssi_outside_-104_0_not_in_patterns"], 18)
+        self.assertEqual(report["rules"]["rssi_range"], [-104, 0])
+
+    def test_weak_only_test_window_is_unknown_and_stays_in_the_denominator(self):
+        observations, windows = combine(
+            session("train-a", "A"), session("train-b", "B"),
+            session("test-weak", "A", windows=1, start_ns=900 * SEC, signature={"sensor 01": -110}))
+        _, report, _ = bt.run(observations, windows, ORIGIN, "synthetic-001", ["test-weak"])
+        e = report["evaluation"]
+        self.assertEqual(e["status_counts"], {"scan_window:unknown": 1})
+        self.assertEqual((e["predictable_windows"], e["predicted_windows"], e["pairs"]), (1, 0, 0))
 
     def test_empty_data_gives_an_empty_valid_model(self):
         model, report, _ = bt.run([], [], ORIGIN, "synthetic-001")

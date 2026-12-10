@@ -155,6 +155,33 @@ class BlePositionTrackerTest {
         assertEquals("valid", record.status)
     }
 
+    @Test fun weakOnlyWindowIsUnknownThroughTheTracker() {
+        installed()
+        // Fixture case "only weak sensors heard": every packet is below BLE_RSSI_MIN.
+        val case = BleTestSupport.fixture.getAsJsonArray("rssi_filter_cases")[2].asJsonObject
+        val window = case.getAsJsonArray("observations").map {
+            val o = it.asJsonObject
+            BleTestSupport.observation("s1", "evaluation", o["sensor_id"].asString, o["rssi"].asInt, 7_000L, o["elapsed_ns"].asLong)
+        }
+        val record = tracker().onWindow(window, now)!!
+        assertEquals("unknown", record.status)
+        assertNull(record.latitude); assertNull(record.uncertaintyM)
+        // The window still ends at its newest packet, even though that packet was dropped.
+        assertEquals(49_000_000_000L, record.elapsedNs)
+        assertEquals(0, ((tracker().also { it.onWindow(window, now) }.state.value as BlePositionView.Estimated).estimate.receivedCount))
+    }
+
+    @Test fun weakPacketOfAHeardSensorIsLeftOutOfItsMedian() {
+        installed()
+        // Spec row 1 plus a -110 packet of sensor 01: unfiltered the median would be -87, not -64.
+        val window = BleTestSupport.observations(row1) +
+            BleTestSupport.observation("synthetic-session-1", "evaluation", "sensor 01", -110, 1_700_000_000_000L, 49_000_000_000L)
+        val record = tracker().onWindow(window, now)!!
+        val expected = row1.getAsJsonObject("expected")
+        val offset = haversineM(expected["latitude"].asDouble, expected["longitude"].asDouble, record.latitude!!, record.longitude!!)
+        assertTrue("position off by $offset m", offset <= 0.5)
+    }
+
     @Test fun modelIsReloadedOnlyWhenInstalledVersionChanges() {
         installed("v1")
         val tracker = tracker()

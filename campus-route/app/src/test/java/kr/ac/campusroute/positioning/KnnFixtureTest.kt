@@ -100,6 +100,48 @@ class KnnFixtureTest {
         }
     }
 
+    private fun observations(case: JsonObject) = case.getAsJsonArray("observations").map {
+        val o = it.asJsonObject
+        Observation().apply {
+            sensor_id = o["sensor_id"].takeUnless { e -> e.isNull() }?.asString
+            rssi = o["rssi"].asInt; elapsed_ns = o["elapsed_ns"].asLong
+        }
+    }
+
+    private fun sensorsOf(expected: JsonObject) = expected.getAsJsonArray("sensors").map {
+        val s = it.asJsonObject
+        listOf(s["sensor_id"].asString, s["rssi_median"].asDouble.toRawBits(), s["count"].asInt, s["age_ms"].asLong)
+    }
+
+    private fun sensorsOf(pattern: RssiPattern) =
+        pattern.sensors.map { listOf(it.sensor_id, it.rssi_median.toRawBits(), it.count, it.age_ms) }
+
+    @Test fun rssiRangeMatchesFixture() {
+        val range = fixture.getAsJsonObject("rssi_range")
+        assertEquals(range["min"].asInt, BLE_RSSI_MIN)
+        assertEquals(range["max"].asInt, BLE_RSSI_MAX)
+    }
+
+    /** Phone steps: keepUsableRssi, then A's RssiPattern.from, then KNN; same file as the Python test. */
+    @Test fun rssiFilterCasesMatchFixture() {
+        val cases = fixture.getAsJsonArray("rssi_filter_cases")
+        assertEquals(3, cases.size())
+        for (element in cases) {
+            val case = element.asJsonObject
+            val name = case["name"].asString
+            val pattern = RssiPattern.from(keepUsableRssi(observations(case)), case["end_ms"].asLong)
+            val expected = case.getAsJsonObject("expected")
+            assertEquals("$name window end", expected["window_end_ms"].asLong, pattern.window_end_ms)
+            assertEquals("$name sensors", sensorsOf(expected), sensorsOf(pattern))
+            if (case.has("model")) {
+                val readings = pattern.sensors.associate { it.sensor_id to it.rssi_median }
+                val estimate = estimateKnn(models.getValue(case["model"].asString), readings, origin)!!
+                assertEquals("$name status", case["expected_status"].asString, estimate.status.wire)
+                assertEquals("$name received", case["expected_received_count"].asInt, estimate.receivedCount)
+            }
+        }
+    }
+
     @Test fun sensorIdCasesMatchJavaSensorIdentity() {
         val cases = fixture.getAsJsonArray("sensor_id_cases")
         assertTrue("fixture has no sensor_id_cases", cases.size() > 0)

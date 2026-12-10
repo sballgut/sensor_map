@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 """BLE KNN model training and evaluation (B_TASK.md 2.5, 3.4; RF-60).
 
-Two steps, standard library only (Python 3.10+):
+Role (team decision 2026-12-10): the model.json to publish and the official
+error come from server/knn/train.py. ``fetch`` here downloads the data (also
+used by ble_coverage.py); ``train`` here is B's cross-check and evaluation
+under the B_TASK.md rules. Its model.json is not published.
+
+Three steps, standard library only (Python 3.10+):
 
   fetch  Download every observation and scan-window sample from the team
          server's admin API into a folder. The admin token is read from the
@@ -9,6 +14,12 @@ Two steps, standard library only (Python 3.10+):
   train  Read the downloaded files (no network), split sessions into
          train/test, build 10 s windows and truth positions, write model.json
          from the train sessions and evaluate it on the test sessions.
+  evaluate-server-model
+         Read a manual server/knn/train.py output (model.json, report.json)
+         and the downloaded files (no network); evaluate that model on its own
+         test sessions with the phone rules to add walking time, the B_TASK.md
+         predictable ratio and the phone-rule error to train.py's official
+         error median.
 
 The KNN rules and the RSSI pattern come from ble_positioning.py, which the
 phone estimator matches through the shared fixture. GPS coordinates are used
@@ -246,9 +257,10 @@ class Window:
 
 def _pattern(observations: Sequence[Mapping[str, Any]], start_ns: int, end_ns: int) -> dict:
     # Half-open [start, end) like ScanWindowRecorder, so adjacent windows never
-    # share an observation; the pattern itself follows bp.build_pattern.
+    # share an observation. Then the same steps as the phone: drop RSSI outside
+    # bp.RSSI_MIN..bp.RSSI_MAX (server/knn/train.py range), then bp.build_pattern.
     inside = [o for o in observations if start_ns <= int(o["elapsed_ns"]) < end_ns]
-    return bp.build_pattern(inside, bp.elapsed_ms(end_ns))
+    return bp.build_pattern(bp.keep_usable_rssi(inside), bp.elapsed_ms(end_ns))
 
 
 def session_windows(session_id: str, observations: Sequence[Mapping[str, Any]],
@@ -351,6 +363,9 @@ def prepare(observations: Sequence[Mapping[str, Any]], scan_windows: Sequence[Ma
                 or not isinstance(obs.get("rssi"), int):
             counters["observation_excluded:bad_elapsed_or_rssi"] += 1
             continue
+        if not bp.usable_rssi(obs["rssi"]):
+            # Kept for the session (its GPS label still counts) but left out of every pattern.
+            counters[f"observation_rssi_outside_{bp.RSSI_MIN}_{bp.RSSI_MAX}_not_in_patterns"] += 1
         if bp.normalize_sensor_id(obs.get("sensor_id")) is None:
             # Kept for the session but contributes no sensor to any pattern.
             counters["observation_unknown_sensor_id"] += 1
@@ -538,6 +553,7 @@ def run(observations: Sequence[Mapping[str, Any]], scan_windows: Sequence[Mappin
             "truth_max_accuracy_m": TRUTH_MAX_ACCURACY_M,
             "observation_truth_max_age_ms": TRUTH_MAX_OBSERVATION_AGE_MS,
             "pair_max_offset_ms": PAIR_MAX_OFFSET_MS,
+            "rssi_range": [bp.RSSI_MIN, bp.RSSI_MAX],
             "modes": list(TRAINING_MODES),
             "truth_source": "scan-window GPS label when the session has scan windows, "
                             "otherwise the observation GPS label closest to the window end",
@@ -667,6 +683,176 @@ def command_train(args: argparse.Namespace) -> int:
     return 0
 
 
+# --- server model evaluation ------------------------------------------------------------------
+
+SERVER_MODEL_LIMITATIONS = [
+    "Official error median is server/knn/train.py report.json median_error_m. This command adds "
+    "walking time, the B_TASK.md predictable ratio and a phone-rule error on the same test sessions.",
+    "Only for a manual server/knn/train.py run (no packet limit). periodic.py trains on the first N "
+    "collection packets in database rowid order, which the admin API download cannot reproduce.",
+    "The phone-rule error uses scan-window boundaries (or 10 s observation windows) and the phone's "
+    "pattern rules; train.py uses utc 10 s slots, so the two error medians come from different windows.",
+    "model.json carries no session IDs, so that the fingerprints come only from the train sessions "
+    "is taken from train.py, not checked here.",
+]
+
+
+def server_input_sha256(observations: Sequence[Mapping[str, Any]]) -> str:
+    """The input_sha256 of server/knn/train.py: all observation payloads ordered by record_id
+    (SQLite BINARY order equals Python str order for UTF-8), json.dumps(sort_keys=True)."""
+    raw = sorted(observations, key=lambda row: row["record_id"])
+    return hashlib.sha256(json.dumps(raw, sort_keys=True).encode()).hexdigest()
+
+
+def _session_ids(report: Mapping[str, Any], key: str) -> list[str]:
+    value = report.get(key)
+    if not isinstance(value, list) or not all(isinstance(s, str) and s for s in value):
+        raise ValueError(f"server report {key} must be a list of session IDs")
+    return value
+
+
+def evaluate_server_model(observations: Sequence[Mapping[str, Any]], scan_windows: Sequence[Mapping[str, Any]],
+                          origin: bp.Origin, model_json: Mapping[str, Any],
+                          server_report: Mapping[str, Any]) -> dict:
+    """Report with the four B_TASK.md numbers for a server/knn/train.py model. No session IDs."""
+    train_ids = _session_ids(server_report, "train_sessions")
+    test_ids = _session_ids(server_report, "test_sessions")
+    if set(train_ids) & set(test_ids):
+        raise ValueError("server report: a session is in both train_sessions and test_sessions")
+    if model_json.get("model_version") != server_report.get("model_version"):
+        raise ValueError("model.json and report.json are from different train.py runs (model_version differs)")
+    model = bp.KnnModel.from_dict(model_json)
+
+    expected_hash = server_report.get("input_sha256")
+    actual_hash = server_input_sha256(observations)
+    same_data = isinstance(expected_hash, str) and actual_hash == expected_hash
+    present = {o.get("session_id") for o in observations}
+    missing_test = [s for s in test_ids if s not in present]
+    if missing_test:
+        raise ValueError(f"{len(missing_test)} of {len(test_ids)} test sessions are not in the downloaded "
+                         "observations; download again before evaluating")
+
+    data = prepare(observations, scan_windows)
+    test_windows = build_windows(data, test_ids)
+    metrics = evaluate(model, test_windows, origin)
+    limitations = list(SERVER_MODEL_LIMITATIONS)
+    if not same_data:
+        limitations.insert(0, "input_sha256 did not match, so the downloaded data is not shown to be the "
+                              "data train.py read. Only checked: every test session is in the download and "
+                              "train/test sessions do not overlap. Rows added or removed since the train.py "
+                              "run can change the test windows.")
+    if server_report.get("kind") != "strict":
+        limitations.insert(0, f"train.py report kind is {server_report.get('kind')!r}, not 'strict': "
+                              "exploratory, never an official accuracy evaluation.")
+    if str(server_report.get("model_version", "")).startswith("packet-"):
+        limitations.insert(0, "model_version looks like a periodic.py run (packet-N); see the manual-run limitation.")
+    official = server_report.get("median_error_m")
+    official_pairs = server_report.get("predicted_windows")
+    return {
+        "kind": "server_model_evaluation",
+        "model_version": server_report.get("model_version"),
+        "server_report_kind": server_report.get("kind"),
+        "summary": {
+            "official_error_median_m": official,
+            "official_pairs": official_pairs,
+            "test_sessions": len(test_ids),
+            "walking_time_s": walking_time_s(data, test_ids),
+            "evaluated_window_time_s": metrics["evaluated_windows"] * bp.WINDOW_MS / 1000,
+            "predictable_ratio": metrics["predictable_ratio"],
+            "phone_rule_error_median_m": metrics["error_median_m"],
+            "phone_rule_pairs": metrics["pairs"],
+        },
+        "goal": {"min_pairs": GOAL_MIN_PAIRS, "max_error_median_m": GOAL_MAX_MEDIAN_M,
+                 "met": (isinstance(official_pairs, int) and official_pairs >= GOAL_MIN_PAIRS
+                         and isinstance(official, (int, float)) and official <= GOAL_MAX_MEDIAN_M),
+                 "basis": "official (train.py) pairs and error median"},
+        "data_check": {
+            "method": "input_sha256" if same_data else "sessions_only",
+            "input_sha256_match": same_data,
+            "server_input_sha256_present": isinstance(expected_hash, str),
+            "test_sessions_in_download": len(test_ids) - len(missing_test),
+            "train_test_overlap": 0,
+            "train_sessions_absent_from_download": sum(1 for s in train_ids if s not in present),
+        },
+        "evaluation": metrics,
+        "windows": {"test_by_method": window_method_counts(test_windows)},
+        "model": {"fingerprints": len(model.fingerprints), "sensors": len(model.sensor_order),
+                  "k": model.k, "missing_rssi": model.missing_rssi, "max_distance_db": model.max_distance_db},
+        "rules": {"rssi_range": [bp.RSSI_MIN, bp.RSSI_MAX], "truth_provider": TRUTH_PROVIDER,
+                  "truth_max_accuracy_m": TRUTH_MAX_ACCURACY_M, "pair_max_offset_ms": PAIR_MAX_OFFSET_MS},
+        "limitations": limitations,
+        "excluded": dict(sorted(data.counters.items())),
+    }
+
+
+def server_report_markdown(report: dict) -> str:
+    s, e = report["summary"], report["evaluation"]
+    ratio = s["predictable_ratio"]
+    check = report["data_check"]
+    lines = [
+        f"# BLE KNN 평가 보고서 (train.py 모델 {report['model_version']})",
+        "",
+        "공식 오차 중앙값은 `server/knn/train.py`의 값이다. 이 보고서는 같은 모델과 같은 시험 세션으로 "
+        "보행 시간, 예측 가능 비율(지시서 정의), 폰 규칙 기준 오차를 함께 낸다.",
+        "",
+        "## 네 수치",
+        "",
+        "| 항목 | 값 | 출처 |",
+        "|---|---|---|",
+        f"| 오차 중앙값(공식) | {_fmt(s['official_error_median_m'], 1, ' m')} (쌍 {_fmt(s['official_pairs'])}개) | train.py |",
+        f"| 시험 세션 수 | {s['test_sessions']} | train.py 분할 |",
+        f"| 보행 시간 | {_fmt(s['walking_time_s'] / 60, 1, ' 분')} (평가에 쓴 창 시간 "
+        f"{_fmt(s['evaluated_window_time_s'] / 60, 1, ' 분')}) | 이 명령 |",
+        f"| 예측 가능 비율 | {'없음' if ratio is None else f'{ratio * 100:.1f}%'} "
+        f"({e['predicted_windows']}/{e['predictable_windows']}) | 이 명령 |",
+        "",
+        f"폰 규칙 기준 오차 중앙값(참고): {_fmt(s['phone_rule_error_median_m'], 1, ' m')} (쌍 {s['phone_rule_pairs']}개)",
+        "",
+        f"목표(쌍 {report['goal']['min_pairs']}개 이상, 오차 중앙값 {report['goal']['max_error_median_m']:.0f} m 이내, "
+        f"공식 값 기준): {'달성' if report['goal']['met'] else '미달'}",
+        "",
+        "## 같은 자료인지 확인",
+        "",
+        f"- 방법: {'input_sha256 일치' if check['input_sha256_match'] else '세션만 확인(input_sha256 불일치 또는 없음)'}",
+        f"- 받아 둔 자료에 있는 시험 세션: {check['test_sessions_in_download']}, 학습·시험 세션 겹침: {check['train_test_overlap']}",
+        f"- 받아 둔 자료에 없는 학습 세션: {check['train_sessions_absent_from_download']}",
+        "",
+        "## 한계",
+        "",
+    ]
+    lines += [f"- {item}" for item in report["limitations"]]
+    lines += ["", "## 걸러 낸 자료와 이유", "", "| 항목 | 건수 |", "|---|---|"]
+    lines += [f"| {key} | {value} |" for key, value in report["excluded"].items()]
+    lines += ["", "## 규칙", "", "```json", json.dumps(report["rules"], ensure_ascii=False, indent=2), "```", ""]
+    return "\n".join(lines)
+
+
+def command_evaluate_server_model(args: argparse.Namespace) -> int:
+    try:
+        observations = load_rows(args.data / "observations.json", "record")
+        scan_windows = load_rows(args.data / "scan_windows.json", "window")
+        with args.map.open(encoding="utf-8") as stream:
+            origin = bp.Origin.from_dict(json.load(stream)["origin"])
+        with (args.server_out / "model.json").open(encoding="utf-8") as stream:
+            model_json = json.load(stream)
+        with (args.server_out / "report.json").open(encoding="utf-8") as stream:
+            server_report = json.load(stream)
+        report = evaluate_server_model(observations, scan_windows, origin, model_json, server_report)
+        args.output.mkdir(parents=True, exist_ok=True)
+        atomic_json(args.output / "report.json", report)
+        (args.output / "report.md").write_text(server_report_markdown(report), encoding="utf-8")
+    except (OSError, ValueError, KeyError) as error:
+        print(f"Stopped: {error}", file=sys.stderr)
+        return 1
+    s = report["summary"]
+    print(f"data check: {report['data_check']['method']}; test sessions {s['test_sessions']}")
+    print(f"official error median {_fmt(s['official_error_median_m'], 1, ' m')}, "
+          f"phone-rule {_fmt(s['phone_rule_error_median_m'], 1, ' m')}, "
+          f"predictable ratio {_fmt(s['predictable_ratio'], 3)}, walking {_fmt(s['walking_time_s'], 0, ' s')}")
+    print(f"-> {args.output}")
+    return 0
+
+
 USAGE_EXAMPLE = r"""
 example (Windows PowerShell, from the repository root):
 
@@ -684,10 +870,15 @@ example (Windows PowerShell, from the repository root):
   python tools/ble_train.py train --data history_ble/data --output history_ble/out `
     --map campus-route/data/bundle/map.json --model-version team-release-002
 
+  # Four numbers for a manual server/knn/train.py run (its --out folder copied here)
+  python tools/ble_train.py evaluate-server-model --data history_ble/data `
+    --server-out history_ble/server/team-release-002 --output history_ble/server_eval `
+    --map campus-route/data/bundle/map.json
+
 WARNING: history_ble/ is ignored by the repository .gitignore (history_*/).
 Never commit real collection data (observations.json, scan_windows.json),
-split.json (real session IDs) or report files with real data; outside
-history_*/ git would not ignore them.
+split.json and train.py report.json (real session IDs) or report files with
+real data; outside history_*/ git would not ignore them.
 """
 
 
@@ -716,6 +907,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     train.add_argument("--missing-rssi", type=float, default=-105)
     train.add_argument("--max-distance-db", type=float, default=12)
     train.set_defaults(func=command_train)
+
+    server = sub.add_parser("evaluate-server-model",
+                            help="four numbers for a manual server/knn/train.py model, from downloaded files",
+                            epilog=USAGE_EXAMPLE, formatter_class=argparse.RawDescriptionHelpFormatter)
+    server.add_argument("--data", required=True, type=Path, help="folder written by fetch")
+    server.add_argument("--server-out", required=True, type=Path,
+                        help="train.py --out folder (model.json and report.json)")
+    server.add_argument("--map", required=True, type=Path, help="bundle map.json (origin)")
+    server.add_argument("--output", required=True, type=Path)
+    server.set_defaults(func=command_evaluate_server_model)
 
     args = parser.parse_args(argv)
     if args.command == "train":

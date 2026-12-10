@@ -13,11 +13,11 @@ BLE 추정 위치는 길 안내, 경로 진행, 이동 기록에 쓰지 않는�
 | 위치 | 내용 |
 |---|---|
 | `tools/ble_positioning.py` | PC 쪽 RSSI 패턴, KNN, 로컬 투영, 하버사인, 모델 구조 검사 |
-| `tools/ble_train.py` | `fetch`(서버 자료 받기), `train`(세션 분할 → 10초 창 → `model.json` → 시험 세션 평가 보고서) |
+| `tools/ble_train.py` | `fetch`: 서버 자료 받기(수신 구역 도구도 이 자료를 쓴다). `train`: 지시서 규칙대로 세션 분할 → 10초 창 → 모델 → 시험 세션 평가를 해 보는 **대조·평가용** 도구. 여기서 나온 `model.json`은 발행하지 않는다. `evaluate-server-model`: 수동 `server/knn/train.py` 결과를 같은 시험 세션으로 평가해 네 수치를 채운다(§2.2). 발행 모델과 공식 오차는 `server/knn/train.py`가 만든다(§11) |
 | `tools/ble_coverage.py` | 수신 창 표본으로 25m 격자별 구역을 판정하고, `coverage`만 넣은 `map.json` 사본과 표를 낸다 |
 | `tools/make_b_bundle_fixture.py` | 앱 시험용 꾸민 묶음 파일(`b_bundle/*.synthetic.json`)을 다시 만든다 |
 | `tools/fixtures/knn_cases.synthetic.json` | 폰과 PC가 **같이** 읽는 시험 파일. 지시서 §2.4의 세 줄, 패턴 경우, 센서 ID 경우가 들어 있다 |
-| `campus-route/.../positioning/` | 폰 쪽 순수 Kotlin: `KnnModel.kt`, `KnnEstimator.kt`, `BundleModelLoader.kt`, `BlePositionTracker.kt`. RSSI 패턴은 A의 `RssiPattern.from`을 그대로 쓴다(§4) |
+| `campus-route/.../positioning/` | 폰 쪽 순수 Kotlin: `RssiFilter.kt`(RSSI 범위 상수와 거르기), `KnnModel.kt`, `KnnEstimator.kt`, `BundleModelLoader.kt`, `BlePositionTracker.kt`. RSSI 패턴은 A의 `RssiPattern.from`을 그대로 쓴다(§4) |
 | `campus-route/.../com/example/sensorae/BlePositioningBridge.kt` | 통합 앱의 **유일한** `TeamBridge.Listener` |
 | `campus-route/.../domain/model/Coverage.kt` | `CoverageZone`. `Campus.coverage`(기본값 빈 목록) |
 | `campus-route/.../ui/map/` | `BleMapLayers.kt`, `BleComparisonSource.kt`, `BleComparisonLayer.kt`, `CoverageLayer.kt` |
@@ -52,9 +52,11 @@ try {
 - 받은 건수가 첫 쪽의 `total`과 다르면 멈춘다. 받는 중에 보존 기간 삭제나 새 업로드가 있었을 수 있으니 다시 돌린다.
 - 리다이렉트를 따라가지 않는다(토큰이 다른 곳으로 가지 않게). 응답 크기 상한(16MB)과 같은 커서 반복 차단이 있다.
 
-### 2.2 학습과 평가 (`train`, 네트워크 없음)
+### 2.2 학습과 평가
 
-학습과 평가는 한 명령으로 함께 돈다. 받아 둔 파일만 읽으므로 서버 없이 몇 번이든 다시 계산할 수 있다.
+**발행할 `model.json`과 공식 오차는 `server/knn/train.py`로 만든다(팀 결정, §11).** 서버 DB를 읽기 전용으로 열어 `model.json`과 `report.json`을 낸다. 서버 PC에서 돌리므로 B는 돌리지 않는다. 인자는 `--db`, `--map`, `--out`(없는 폴더), `--version`, `--k`(기본 3, `periodic.py`는 7), `--seed`(기본 42)이다. 이 모델이 B의 KNN 파서와 발행 검사를 통과하는지는 `tools/test_server_knn_train.py`가 꾸민 자료로 확인한다.
+
+아래 `ble_train.py train`은 **대조·평가용**이다. 지시서 규칙대로 학습·평가를 해 보고 `train.py` 결과와 비교하는 데 쓴다. 받아 둔 파일만 읽으므로 서버 없이 몇 번이든 다시 계산할 수 있다.
 
 ```powershell
 python tools/ble_train.py train --data history_ble/data --output history_ble/out `
@@ -62,15 +64,29 @@ python tools/ble_train.py train --data history_ble/data --output history_ble/out
 ```
 
 - `--map`은 기준점(`origin`)을 읽는 데만 쓴다. 발행할 `map.json`을 준다.
-- `--model-version`은 발행 묶음 이름과 맞춰 정한다. 이 값이 폰 추정 결과의 `model_version`이 된다.
+- `--model-version`은 대조용 모델의 이름이다. 발행 모델의 이름은 `train.py --version`이 정한다.
 - 선택 인자: `--test-sessions a,b` 또는 `--test-sessions-file 파일`(시험 세션 직접 지정), `--test-fraction`(기본 0.2), `--k`(기본 3), `--missing-rssi`(기본 -105), `--max-distance-db`(기본 12).
 - 쓰는 파일
 
   | 파일 | 내용 |
   |---|---|
-  | `model.json` | 발행 묶음에 넣을 모델(학습 세션만으로 만든다) |
+  | `model.json` | 학습 세션만으로 만든 대조용 모델. **발행 묶음에 넣지 않는다** |
   | `report.json`, `report.md` | 네 수치, 쌍 수, 창 방식별 수, 걸러 낸 자료와 이유, 한계 건수 |
   | `split.json` | 학습·시험 세션 ID 목록. **저장소에 넣지 않는다** |
+
+**네 수치 채우기 (`evaluate-server-model`, 네트워크 없음).** `train.py` 보고서에는 보행 시간과 지시서 정의의 예측 가능 비율이 없다. 이 명령이 같은 모델과 같은 시험 세션으로 두 수치와 폰 규칙 기준 오차를 낸다. **공식 오차 중앙값은 `train.py`의 값이다.**
+
+```powershell
+# train.py --out 폴더(model.json, report.json)를 history_ble/server/<버전>으로 옮겨 둔다. report.json에는 실제 세션 ID가 있다.
+python tools/ble_train.py evaluate-server-model --data history_ble/data `
+  --server-out history_ble/server/team-release-002 --output history_ble/server_eval `
+  --map campus-route/data/bundle/map.json
+```
+
+- 같은 자료인지: 받아 둔 관측으로 `train.py`의 `input_sha256`(모든 관측 payload를 `record_id` 순으로 `json.dumps(sort_keys=True)`)을 다시 계산해 맞으면 "input_sha256 일치"로 적는다. 맞지 않으면 시험 세션이 받아 둔 자료에 모두 있는지와 학습·시험 세션이 겹치지 않는지만 확인하고, 그 한계를 보고서에 적는다. 둘 중 하나라도 어긋나거나 `model.json`과 `report.json`의 버전이 다르면 멈춘다.
+- **수동 `train.py` 실행 결과에만 쓴다.** `periodic.py`는 DB rowid 순으로 앞 N건(collection)만 학습하는데, 관리자 API로 받은 자료로는 그 입력을 재현할 수 없다. 버전이 `packet-N`이면 보고서에 경고를 적는다. `kind`가 `strict`가 아니면 탐색용이라고 적는다.
+- 쓰는 파일: `report.json`, `report.md`(네 수치와 출처, 같은 자료 확인 결과, 한계, 걸러 낸 자료). 세션 ID는 쓰지 않는다.
+- 폰 규칙 기준 오차는 수신 창 경계와 폰의 패턴 규칙으로 잰 값이라, `train.py`의 utc 10초 칸 오차와 창이 다르다. 참고값이다.
 
 ### 2.3 수신 구역 (`ble_coverage.py`, 네트워크 없음)
 
@@ -85,7 +101,7 @@ python tools/ble_coverage.py --data history_ble/data `
 
 ### 2.4 묶음 폴더 만들기
 
-아래 명령은 그대로 꾸민 자료로 돌려 확인했다(2026-12-10, scratchpad. 결과: 지문 29개, 구역 도형 4개, 두 검사 통과).
+아래 명령은 꾸민 자료로 돌려 확인했다(2026-12-10, scratchpad. 결과: 지문 29개, 구역 도형 4개, 두 검사 통과). 그때 모델은 `ble_train.py` 출력이었고, 지금 발행 모델은 `server/knn/train.py` 출력이다. 그 모델도 같은 두 검사를 통과하는지는 `test_server_knn_train.py`가 꾸민 자료로 확인한다.
 
 ```powershell
 # 1) 묶음 이름과 폴더를 정한다. --model-version과 같은 이름을 쓰면 헷갈리지 않는다.
@@ -96,7 +112,7 @@ New-Item -ItemType Directory -Force $bundle | Out-Null
 #    graph·destinations는 2.3의 --map과 같은 지도 버전이어야 한다(서버가 세 파일의 version을 대조한다).
 Copy-Item campus-route/data/bundle/graph.json, campus-route/data/bundle/destinations.json $bundle
 Copy-Item history_ble/coverage/map.json $bundle
-Copy-Item history_ble/out/model.json $bundle
+Copy-Item <server/knn/train.py의 --out 폴더>/model.json $bundle   # 발행 모델은 train.py 출력
 
 # 3) 발행 전에 검사한다: 서버의 실제 발행 검사(validate_release_assets)와 PC KNN 파서.
 #    앱 묶음 검사는 통과해도 KNN 파서가 거부하는 모델(missing_rssi 없음 등)이 있으므로 둘 다 돌린다.
@@ -157,6 +173,7 @@ B는 묶음 폴더를 만드는 데까지만 한다. 발행은 관리자가 한�
 
 | 항목 | 규칙 |
 |---|---|
+| RSSI 범위 (패턴 전 단계) | `-104 ≤ rssi ≤ 0`인 패킷만 남긴다. `server/knn/train.py`와 같은 값이다(사용자 결정). 폰 `RssiFilter.kt`의 `BLE_RSSI_MIN/MAX`와 `keepUsableRssi`, PC `ble_positioning.RSSI_MIN/MAX`와 `keep_usable_rssi`, 공용 시험 파일 `rssi_range`. 약한 패킷만 잡힌 센서는 미수신이 되고, 그런 센서만 잡힌 창은 `unknown`이다 |
 | 창 범위 | `end − 10000 ≤ elapsed_ms ≤ end`, **양 끝 포함**. `elapsed_ms = elapsed_ns / 1_000_000`(정수 나눗셈, 버림) |
 | 센서 ID | `SensorIdentity.normalize`로 정규화(opensrc1..5 별칭 포함). null이면 뺀다. Python은 같은 정규식을 `re.ASCII`로, 앞뒤 공백은 Java `trim()`처럼 U+0000~U+0020만 지운다 |
 | 미수신 센서 | 패턴에서 뺀다. -105를 관측으로 저장하지 않는다(대입값은 KNN 계산 안에서만 쓴다) |
@@ -165,9 +182,11 @@ B는 묶음 폴더를 만드는 데까지만 한다. 발행은 관리자가 한�
 | `age_ms` | `end − 가장 최근 elapsed_ms` |
 | 순서 | 센서 ID 순 |
 
-- 폰에서 창 끝(`end`)은 TeamBridge가 넘긴 목록에서 elapsed가 가장 큰 관측의 elapsed다. A_HANDOFF는 `SystemClock.elapsedRealtime()`을 쓰라고 하지만, 받은 목록 기준이면 재생해도 결과가 같다. 같은 관측 목록과 같은 끝 시각이면 두 방법의 결과는 같다.
+- 폰은 같은 세션·모드의 관측을 고른 뒤 `keepUsableRssi` → A의 `RssiPattern.from` 순서로 부른다. A의 `RssiPattern`과 `android/`는 그대로다. PC 학습·평가(`train`, `evaluate-server-model`)도 창을 나눈 뒤 같은 단계에서 `keep_usable_rssi` → `build_pattern`을 부른다.
+- 폰에서 창 끝(`end`)은 TeamBridge가 넘긴 목록에서 elapsed가 가장 큰 관측의 elapsed다. 그 관측이 범위 밖이라 빠져도 창 끝은 그대로다. A_HANDOFF는 `SystemClock.elapsedRealtime()`을 쓰라고 하지만, 받은 목록 기준이면 재생해도 결과가 같다. 같은 관측 목록과 같은 끝 시각이면 두 방법의 결과는 같다.
 - PC 학습 도구는 창을 `[시작, 끝)`으로 나눈 뒤 같은 `build_pattern`을 부른다. 이웃한 창이 관측을 나눠 갖지 않는다.
 - 같음을 지키는 시험: `KnnFixtureTest.patternCasesMatchFixture`(Kotlin)가 공용 파일의 `pattern_cases` 5경우마다 A의 `RssiPattern.from` 결과를 기대값과 비교하고(중앙값은 비트까지), Python `test_pattern_cases`가 같은 기대값으로 `build_pattern`을 검사한다. `BlePositionTrackerTest`는 짝수 중앙값과 창 양 끝이 걸린 관측으로 tracker 경유 결과를 확인한다.
+- RSSI 거르기는 공용 파일의 `rssi_filter_cases` 3경우(-104는 남고 -105는 빠짐 / 같은 센서 -100과 -110이면 -100만 남음 / 약한 센서만 잡힌 창은 `unknown`)로 폰(`KnnFixtureTest`)과 PC(`test_ble_positioning`)가 같이 확인한다. 범위가 `train.py`와 같은지는 `test_server_knn_train`이 `train.py`의 창 함수로 확인한다.
 - A가 RssiPattern 규칙(창 경계, 중앙값 등)을 바꾸면 KnnFixtureTest의 pattern_cases가 실패한다. 그때는 공용 시험 파일 tools/fixtures/knn_cases.synthetic.json과 Python 도구 tools/ble_positioning.py도 같이 바꿔야 폰과 PC가 같은 결과를 낸다.
 - 창 끝을 `patternAt(elapsedRealtime())`처럼 현재 시각으로 바꾸면 결과가 달라지므로 tracker 시험(만료·세션 경계)을 다시 봐야 한다.
 
@@ -226,11 +245,14 @@ B는 묶음 폴더를 만드는 데까지만 한다. 발행은 관리자가 한�
 
 ## 6. 학습·평가 규칙
 
+이 절은 `tools/ble_train.py train`(B의 대조·평가용)의 규칙이다. 발행할 모델과 공식 오차는 `server/knn/train.py`가 만든다(§11). 두 도구의 차이도 §11에 적었다.
+
+- **RSSI 범위**: 창을 나눈 뒤 패턴을 만들기 전에 -104~0 밖 패킷을 뺀다(§4). 뺀 관측 수를 보고서에 센다. 그 관측의 GPS 라벨은 정답 후보로 그대로 쓴다.
 - **정답 위치**: 출처 `gps`, 정확도 20m 이내, 측정 후 3초 이내. `gps_provider`가 없는 옛 관측은 쓰지 않는다. 걸러 낸 관측은 사유별로 보고서에 센다.
 - **세션 분할**: 창을 만들기 전에 세션 단위로 한다. 같은 세션은 한쪽에만 들어간다. `guidance`는 쓰지 않고 `collection`, `evaluation`만 쓴다.
-- **모드 판정**: 관측과 수신 창에 같은 규칙(`record_mode`)을 쓴다. 문자열이면 대소문자를 무시해 비교하고(공백은 지우지 않는다), 문자열이 아니면 모드 없음으로 뺀다. 서버 `validate_record`가 관측 모드를 `lower()`로 검사해 `Collection`처럼 저장될 수 있기 때문이다. 서버 `validate_window`는 소문자 그대로만 받으므로 수신 창에는 결과가 같다.
   - 기본: SHA-256(session_id UTF-8)의 앞 8바이트(부호 없는 정수)가 2^64 × 0.2 미만이면 시험 세션. 다시 돌려도 같고, 세션이 늘어도 기존 배정은 바뀌지 않는다.
   - `--test-sessions`나 `--test-sessions-file`로 지정하면 그것이 우선한다. 보고서에 쓴 방법을 적는다.
+- **모드 판정**: 관측과 수신 창에 같은 규칙(`record_mode`)을 쓴다. 문자열이면 대소문자를 무시해 비교하고(공백은 지우지 않는다), 문자열이 아니면 모드 없음으로 뺀다. 서버 `validate_record`가 관측 모드를 `lower()`로 검사해 `Collection`처럼 저장될 수 있기 때문이다. 서버 `validate_window`는 소문자 그대로만 받으므로 수신 창에는 결과가 같다.
 - **창과 정답**
   - 수신 창 표본이 있는 세션: 수신 창 경계를 쓰고, 정답은 그 창에 붙은 GPS(출처 `gps`, 20m, 창 끝 2초 이내)다.
   - 수신 창 표본이 없는 세션: 첫 관측부터 겹치지 않는 10초 창. 정답은 관측 GPS(3초 규칙) 중 창 끝에 가장 가까운 것, 2초 이내. 스캔 상태를 모르므로 예측 가능 비율의 분모에서 빼고 오차 쌍에만 쓴다.
@@ -250,6 +272,7 @@ B는 묶음 폴더를 만드는 데까지만 한다. 발행은 관리자가 한�
 - 셈에 넣는 표본: `interruption`=`none`, `scan_active_ms`=10000, `gps_provider`=`gps`, 정확도 ≤ 20m, `gps_age_ms` ≤ 2000, 캠퍼스 경계(`map.json` `boundary`) 안.
 - 칸마다 먼저 맞는 것: 표본 5개 미만 → 미조사(도형 없음), 80% 이상 수신 없음 → `none`, 80% 이상 센서 2개 이상 → `available`, 나머지 → `unstable`. 비율은 정수 비교(`5·n ≥ 4·전체`)로 한다.
 - `sensor_counts` 이름은 SensorIdentity 규칙으로 정규화하고 01~34 밖은 빼고 센다. 패킷 수 1 이상만 수신이다.
+- 수신 창 표본의 `sensor_counts`에는 RSSI가 없어서 수신 구역에는 RSSI 범위(§4)를 적용할 수 없다. -104보다 약한 패킷도 수신으로 센다.
 - 도형: 같은 구역의 칸을 가로 run으로 묶고, 같은 폭의 연속 행을 세로로 합친 직사각형. 꼭짓점 4개 `[lat, lon]`, 남서쪽부터 반시계, 소수 7자리. 순서는 구역(available, unstable, none) 다음 (iy, ix). 결과는 결정적이다.
 
 ## 8. 지시서와 다르게 정한 점과 이유
@@ -264,13 +287,14 @@ B는 묶음 폴더를 만드는 데까지만 한다. 발행은 관리자가 한�
 | §2.5 정답 위치 | 수신 창이 있는 세션은 수신 창에 붙은 GPS(출처 `gps`, 정확도 20m 이내, 창 끝 2초 이내)를 정답으로 쓴다. 관측 3초 규칙은 수신 창이 없는 세션에만 쓴다 | 수신이 없던 창도 정답을 가져야 예측 가능 비율 분모에 넣을 수 있다(사용자 결정) |
 | §2.5 예측 가능 비율 | 분모는 정상 스캔이고 위 정답 조건(`gps`·20m·2초)을 만족하는 수신 창이다. 수신 창이 없는 세션의 창은 분모에서 뺀다 | 수신 창이 없으면 스캔이 정상이었는지 알 수 없다(사용자 결정) |
 | §2.6 정확도 20m만 | 수신 창 GPS 나이 2초 이하도 요구한다 | 수집 앱은 30초 지난 위치도 붙인다. 그대로 쓰면 25m 칸을 벗어날 수 있다(사용자 결정) |
+| §2.4 수신한 센서는 중앙값을 쓴다 | 패턴을 만들기 전에 RSSI -104~0 밖 패킷을 뺀다(폰·PC 같은 단계) | 발행 모델을 만드는 `server/knn/train.py`가 같은 범위로 거르므로, 폰 입력을 모델이 학습한 입력과 같게 맞춘다(사용자 결정) |
 | §3.2 "uncertain이면 그렇게 보이게" | 점선 마름모·점선 범위 원·"BLE?" 라벨과 사유 | 지시서는 방법을 정하지 않았다 |
 | §3.2 두 위치 사이 거리 | GPS 조건(§3.1)을 만족할 때만 숫자를 낸다. 시각 차 5초 이하 | 오래되거나 불확실한 GPS와의 거리는 오해를 부른다(사용자 결정) |
 | §3.5 `map.json`에 coverage를 넣은 사본 | 커밋된 `data/bundle/map.json`은 그대로 두고 `history_ble/coverage/`에만 쓴다 | 커밋된 파일을 바꾸면 기존 시험 2개가 깨진다. 실제 자료에서 나온 파일을 저장소에 넣지 않기 위해서도다 |
 | 재생 | 실험실 "마지막 세션 재생"은 추정하지 않는다 | 수집 중지 상태에서 돈다(사용자 결정) |
 
 **그 밖의 결정(작업 계획 (3)절과 단계별 사용자 결정)**
-- 학습 창 중앙값이 `missing_rssi` 이하여도 바꾸지 않는다. 같은 값은 KNN에서 미수신으로, 더 낮은 값은 수신으로 읽힌다. 두 경우의 건수를 보고서 `limits`에 적는다(§10 한계).
+- 학습 창 중앙값이 `missing_rssi` 이하여도 바꾸지 않는다. 같은 값은 KNN에서 미수신으로, 더 낮은 값은 수신으로 읽힌다. 두 경우의 건수를 보고서 `limits`에 적는다(§10 한계). RSSI 범위(-104~0) 때문에 기본값 -105에서는 생기지 않고, `--missing-rssi`를 범위 안 값으로 줄 때만 생긴다.
 - 모델이 없거나 지문이 0개면 추정하지 않는다(Python `None`, Kotlin `null`, 공용 시험 파일 `no_model`).
 - `model_version`이 파일에 없으면 null로 둔다.
 - 엔진은 앱 시작 때 만든다(스캔·GPS는 시작하지 않는다).
@@ -285,7 +309,8 @@ B는 묶음 폴더를 만드는 데까지만 한다. 발행은 관리자가 한�
 | | `test_ble_train.py` | 세션 분할(누출 없음), 정답 조건(출처·20m·3초·provider 없음)과 경계값(관측 3000ms·수신 창 2000ms·정확도 20m는 쓰고 1ms 또는 20m보다 조금이라도 크면 뺌), 관측·수신 창 같은 모드 규칙과 서버 검사와의 일치, 멈춘 창, 분모, `fetch`의 토큰(환경 변수만)·건수 대조·리다이렉트 차단(로컬 HTTP 서버 두 개로 301/302/303/307/308을 다른 서버와 같은 서버로 보내 보고, 따라가지 않고 `HTTP 코드`로 멈추며 두 번째 요청이 없어 토큰이 다시 실리지 않음을 확인), `validate_release_assets` 통과, `train`이 네트워크 없이 돎(소켓 연결·이름 조회를 막고 시도 0건 확인, 막기가 실제 `fetch` 경로를 잡는지도 확인) |
 | | `test_ble_coverage.py` | 네 구역 고정 자료, 80% 경계, 멈춘 창 제외, GPS 조건 경계값(20m·2000ms), 경계 밖, 직사각형 묶기, 출력이 coverage 말고 원본과 같음, `validate_release_assets` 통과, 소켓을 막은 채 실행 |
 | | `test_b_bundle_fixture.py` | 앱 시험용 꾸민 묶음이 지금 도구 출력과 같은지 |
-| `campus-route` | `KnnFixtureTest` | 같은 공용 시험 파일. KNN 경우는 B의 추정기, 패턴 경우는 A의 `RssiPattern.from`으로 검사 |
+| | `test_server_knn_train.py` | `server/knn/train.py`(import만): 실제 서버 `Store`에 넣은 꾸민 자료로 낸 `model.json`이 `KnnModel.from_dict`와 `validate_release_assets`를 통과하는지, `predict`가 공용 시험 파일과 같은지, RSSI 범위가 공용 파일과 같은지. 알려진 차이(§11)는 지금 동작 그대로 시험으로 고정. `evaluate-server-model`: `Store` 페이지로 받은 자료로 `input_sha256` 일치, 자료가 달라지면 세션만 확인하고 한계를 적음, 시험 세션 누락·세션 겹침·다른 실행이면 멈춤, `periodic`·탐색용 표시, 보고서에 세션 ID 없음, 네트워크 없이 실행 |
+| `campus-route` | `KnnFixtureTest` | 같은 공용 시험 파일. KNN 경우는 B의 추정기, 패턴 경우는 A의 `RssiPattern.from`, RSSI 거르기 경우는 `keepUsableRssi` → `RssiPattern.from` → 추정기로 검사. 범위 상수가 공용 파일과 같은지 |
 | | `BundleModelLoaderTest`, `BlePositionTrackerTest`, `BlePositioningBridgeTest`, `BleIsolationTest` | 모델 없음, 모드·세션·만료, 실제 TeamBridge 경유, 안내와 분리 |
 | | `BBundleFixtureTest` | 도구로 만든 꾸민 `model`·`map`이 실제 `checkBundle`/`loadBundle`을 통과하고 `Campus.coverage`가 맞는지 |
 | | `BleComparisonReadoutTest`, `CoverageLayerTest` | 거리 표시 조건, 구역 판정 |
@@ -305,14 +330,17 @@ B는 묶음 폴더를 만드는 데까지만 한다. 발행은 관리자가 한�
 
 **한계**
 - 오차 평가는 BLE 추정과 GPS의 차이다. GPS 자체 오차가 섞여 있다.
-- 지문 중앙값이 `missing_rssi`와 같으면 미수신으로 읽힌다. 실제로 -105를 받은 값이 이렇게 사라질 수 있다. 건수는 보고서 `limits`에 있다.
+- RSSI -104보다 약한 패킷은 폰·PC·`train.py` 모두 버린다. 아주 약하게라도 잡힌 센서는 미수신으로 처리된다. 수신 구역은 RSSI가 없어 이 범위를 적용하지 못한다(§7).
 - 수신 구역 도형은 칸 단위라 캠퍼스 경계 밖까지 걸칠 수 있다. 화면에서는 경계로 자른다.
 - 투영 반지름: 지도 `boundary`와 앱 투영은 R = 6,371,008.8, B 규칙은 6,371,000이다. 경계 안 판정 차이는 mm 수준이다.
 - data/bundle/map.json이 바뀌면 test_b_bundle_fixture가 실패하므로, python tools/make_b_bundle_fixture.py로 시험 자료를 다시 만든다. Kotlin `BBundleFixtureTest`는 지도 버전 문자열과 패턴 34개를 고정해 두었다.
 
 ## 11. 확인 필요 항목
 
-- `server/knn/train.py`(aa548b5)가 지시서 §3.4(PC 학습 도구)와 겹친다. 서버 DB에서 KNN을 학습하고 1000패킷마다 돈다. 대조해 본 차이: `collection` 모드만 쓰고, 창이 utc 10초 슬롯이며, 세션을 무작위 셔플로 나누고, 수신 창 기반 예측 가능 비율이 없다. 어느 쪽 모델을 발행할지 **팀 확인이 필요하다.** B는 계산 규칙 대조용으로만 읽었다.
+- **발행 모델과 공식 오차는 `server/knn/train.py`로 확정**(팀 결정, 2026-12-10). B는 `server/`를 고치지 않고 `test_server_knn_train.py`로 결과를 확인한다. `ble_train.py train`은 대조·평가용으로 남는다.
+  - 확인된 것: `train.py`의 `model.json`은 B의 KNN 파서와 `validate_release_assets`를 통과한다. `predict`는 공용 시험 파일 9경우 중 7경우에서 폰·PC와 같다.
+  - 처리한 차이(사용자 결정): ① RSSI가 -104보다 약한 관측을 중앙값 전에 버린다 → 폰·PC도 같은 범위로 패턴 전에 거른다(§4). ② 입력 값이 `missing_rssi`(-105)이면 미수신으로 본다(폰·PC는 패턴에 있으면 수신). 공용 시험 파일의 -105 경우에서 범위가 12.26m와 12.14m로 0.1m 허용 밖이다 → ①의 거르기로 실제 패킷에서는 -105 중앙값이 생기지 않는다. KNN 단계 규칙 차이는 시험으로 남겨 두었다. ⑥ 보고서에 보행 시간과 지시서 정의의 예측 가능 비율이 비어 있다 → `ble_train.py evaluate-server-model`이 같은 모델·시험 세션으로 채운다(§2.2).
+  - 남은 차이(그대로 둠): ③ 지문이 0개면 `unknown`과 같은 `None`을 낸다(폰·PC는 "모델 없음"). `periodic.py`는 이런 `model.json`을 지운다. ④ `collection`만 쓴다(지시서는 `evaluation`도). ⑤ 창은 utc 10초 슬롯, 세션은 seed 셔플로 나눈다. ⑦ `report.json`의 `deployable`이 늘 `false`다.
 - 실제 자료 학습·평가는 사용자가 자료를 받은 뒤 돌린다(§12).
 - `PositionEstimate.status`(`valid`/`uncertain`/`unknown`)와 `uncertainty_m`의 뜻을 B는 지시서 §2.4대로 정했다. `docs/INTEGRATION.md:106`은 "B·D가 합의해야 한다"고 적었으므로 D와 확인이 필요하다.
 
@@ -333,6 +361,8 @@ B는 묶음 폴더를 만드는 데까지만 한다. 발행은 관리자가 한�
 ## 13. 실제 자료 결과 (돌린 뒤 채운다)
 
 > **아직 돌리지 않았다.** 아래는 빈 자리다. `history_ble/out/report.md`와 `history_ble/coverage/summary.md`에서 수치와 건수만 옮긴다. 세션 ID·기기 ID는 옮기지 않는다.
+>
+> 공식 오차는 `server/knn/train.py`의 `report.json`에서 옮긴다(§11). `ble_train.py` 보고서의 값은 대조용으로 따로 적는다. 보행 시간과 지시서 정의의 예측 가능 비율은 `ble_train.py evaluate-server-model`의 `report.md`에서 옮기고, 같은 자료 확인 방법(input_sha256 일치 / 세션만 확인)도 함께 적는다.
 
 | 항목 | 값 |
 |---|---|
