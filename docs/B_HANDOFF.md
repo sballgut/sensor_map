@@ -1,66 +1,41 @@
-# B(위치추정) 인계 문서 — 작성 중
+# B(위치추정) 인계 문서
 
-> 4단계(PC 학습·평가 도구)까지의 내용이다. 도구 실행 순서, 비교 표시·수신 구역 켜는 방법, 중앙값 규칙 등은 이후 단계에서 채운다.
+BLE 위치 추정기(폰), 비교 표시, 수신 구역 표시, PC 학습·평가 도구와 수신 구역 도구를 만들었다. B 작업 지시서와 작업 계획은 개인 파일이라 저장소에 없다. 이 문서는 그 둘에서 팀이 알아야 할 내용(지시서 요구, 결정, 다르게 정한 점)을 모두 옮겨 혼자서 읽히게 썼다. 본문의 "지시서 §"는 그 지시서의 절 번호다.
 
-## 폰 연결 (TeamBridge)
+> **실제 서버 자료로는 아직 돌리지 않았다.** 학습, 평가, 수신 구역은 모두 꾸민 자료로만 돌렸다. 그래서 아래 "실제 자료 결과" 절은 비어 있다. 관리자 토큰은 사용자가 직접 다루므로 `fetch`도 실제 서버에 붙여 보지 않았다.
 
-**구성**
+BLE 추정 위치는 길 안내, 경로 진행, 이동 기록에 쓰지 않는다. 쓰는 곳은 비교 표시, 오차 평가, 수신 구역 지도 세 군데뿐이다.
 
-| 파일 | 역할 |
+## 1. 만든 것
+
+| 위치 | 내용 |
 |---|---|
-| `campus-route/.../com/example/sensorae/BlePositioningBridge.kt` | 통합 앱의 **유일한** `TeamBridge.Listener`. `CampusApplication.onCreate`에서 설치한다 |
-| `campus-route/.../positioning/BlePositionTracker.kt` | 추정할지 판단, 모델 캐시, 화면용 상태(Android 의존 없음) |
-| `campus-route/.../positioning/BundleModelLoader.kt` | 설치된 묶음의 `model`·`map`을 읽는다 |
+| `tools/ble_positioning.py` | PC 쪽 RSSI 패턴, KNN, 로컬 투영, 하버사인, 모델 구조 검사 |
+| `tools/ble_train.py` | `fetch`(서버 자료 받기), `train`(세션 분할 → 10초 창 → `model.json` → 시험 세션 평가 보고서) |
+| `tools/ble_coverage.py` | 수신 창 표본으로 25m 격자별 구역을 판정하고, `coverage`만 넣은 `map.json` 사본과 표를 낸다 |
+| `tools/make_b_bundle_fixture.py` | 앱 시험용 꾸민 묶음 파일(`b_bundle/*.synthetic.json`)을 다시 만든다 |
+| `tools/fixtures/knn_cases.synthetic.json` | 폰과 PC가 **같이** 읽는 시험 파일. 지시서 §2.4의 세 줄, 패턴 경우, 센서 ID 경우가 들어 있다 |
+| `campus-route/.../positioning/` | 폰 쪽 순수 Kotlin: `RssiPattern.kt`, `KnnModel.kt`, `KnnEstimator.kt`, `BundleModelLoader.kt`, `BlePositionTracker.kt` |
+| `campus-route/.../com/example/sensorae/BlePositioningBridge.kt` | 통합 앱의 **유일한** `TeamBridge.Listener` |
+| `campus-route/.../domain/model/Coverage.kt` | `CoverageZone`. `Campus.coverage`(기본값 빈 목록) |
+| `campus-route/.../ui/map/` | `BleMapLayers.kt`, `BleComparisonSource.kt`, `BleComparisonLayer.kt`, `CoverageLayer.kt` |
 
-`android/`는 고치지 않았다. 어댑터는 `CollectionEngine`과 같은 패키지에 있어서 package-private인 `bridge`, `running`, `sessionId`, `releases`를 읽는다.
+`android/`, `ble/`, `server/`, 위치 정책, 경로 계산, 공유 경로, `data/bundle/*`는 고치지 않았다.
 
-**언제 추정하는가**
-- 수집이 실행 중이고 관측의 mode가 `collection` 또는 `evaluation`일 때만 추정한다.
-- `guidance`와 수집 중지 상태에서는 패턴, 모델 읽기, KNN, 제출을 모두 하지 않는다.
-- legacy 화면의 "마지막 세션 재생"은 수집 중지 상태에서 돌기 때문에 추정하지 않는다(사용자 결정).
+## 2. 도구 실행 순서
 
-**모델 읽기**
-- 설치 폴더(`ReleaseInstaller.activeDirectory()`)의 `model`과, 기준점으로 쓰는 `map`의 `origin`을 읽는다.
-- 관측 창마다(최대 1초에 1회) 설치 폴더를 확인하고, 폴더가 바뀌었을 때만 다시 읽는다. 설치나 rollback 뒤 다음 창부터 새 모델이 쓰인다.
-- 다음은 모두 "모델 없음"이 된다. 이때는 추정도 제출도 하지 않는다.
-  - 묶음 없음, 파일 없음, 20MB 초과, JSON 오류, origin 없음, 지문 0개
-  - 앱 묶음 검사는 통과했지만 KNN 파서가 거부한 모델(예: `missing_rssi`, `max_distance_db` 없음, `k`가 정수가 아님)
-- 앱의 묶음 검사(`MapBundle.checkModel`)는 이런 모델을 막지 않는다. 그러니 **발행 전에 PC 도구로 모델을 검사해야 한다.**
+저장소 최상위에서 Windows PowerShell로 돌린다. 표준 라이브러리만 쓴다(Python 3.10 이상). `python`이 없으면 `py -3`으로 바꾼다.
 
-**결과(`PositionEstimate`) 필드**
-- `session_id`, `utc_ms`, `elapsed_ns`: 받은 창에서 `elapsed_ns`가 가장 큰 관측(같으면 목록의 뒤)의 값이다. 이 관측의 시각이 패턴 창의 끝이다.
-- `status`, `latitude`, `longitude`, `uncertainty_m`: KNN 결과다. `unknown`이면 좌표와 범위가 null인 채로 제출한다.
-- `model_version`: `model.json`의 `model_version` 값이다. **파일에 없으면 null로 둔다.** 묶음 버전 같은 다른 값으로 채우지 않는다(사용자 결정). 학습 도구가 내는 `model.json`에는 항상 이 값을 넣는다.
-- 제출한 결과는 A의 PositionSink가 받는다. 실행 중이고, 후보 동의가 있고, guidance가 아니고, 세션이 같은 것만 `candidate_positions.jsonl`에 기록한다. 이 파일에는 안내 이동 기록의 GPS 점도 함께 들어가고, 후보 제출 때 같이 전송될 수 있다.
+> **경고**
+> - 실제 수집 자료(`observations.json`, `scan_windows.json`), `split.json`(실제 세션 ID), 실제 자료로 낸 보고서·`cells.csv`·`map.json`·`model.json`은 저장소에 넣지 않는다.
+> - 아래 출력 폴더는 모두 `history_ble/` 아래다. 저장소 `.gitignore`의 `history_*/` 규칙이 무시한다. 이 밖의 폴더에 쓰면 git이 무시하지 않으니 출력 폴더를 바꾸지 않는다.
+> - 실제 자료로 낸 보고서를 `docs/`에 옮길 때는 네 수치와 건수만 옮긴다. 세션 ID·기기 ID는 옮기지 않는다.
 
-**스레드**
-- `TeamBridge`는 `CollectionEngine.inference`(단일 스레드 executor)에서, 자기 모니터 밖에서 리스너를 부른다. 그래서 추정 계산은 모두 이 스레드에서 돈다.
-- 큰 모델을 처음 읽을 때는 이 큐가 잠시 밀린다. 관측은 버려지지 않는다.
-- 메인 스레드에서는 A의 sink 후처리와 화면용 `BlePositioningBridge.current()`만 돈다.
+### 2.1 자료 받기 (`fetch`, 서버 필요)
 
-**화면용 상태**
-- `BlePositioningBridge.current()`를 메인 스레드에서 부른다. 다음 경우에는 `Inactive`로 지운다.
-  - 수집이 중지됨
-  - 세션이 바뀜
-  - 마지막 추정 후 15초가 지남
-- TeamBridge는 수집을 멈추면 더는 호출하지 않으므로, 화면에서 이전 추정을 지우는 일은 이 확인이 맡는다.
-
-**D와의 관계**
-- `TeamBridge`의 리스너 자리는 하나뿐이다. 2026-12-10에 모든 로컬·원격 브랜치를 확인했고, `setListener`를 부르는 곳은 시험 코드뿐이었다.
-- `docs/INTEGRATION.md` §5의 "공용 어댑터 하나"에 따라, `onHeading`은 D가 연결할 자리로 비워 두었다. D-2는 지금 자체 방향 센서를 쓴다.
-- D가 방향을 받으려면 `setListener`를 다시 부르지 말고 이 어댑터의 `onHeading`에 연결해야 한다.
-
-**안내와 분리한 방법**
-- 결과 타입(`BlePositionView`)은 안내용 위치 타입(`MapLocationState`)이 아니다. 둘을 서로 바꾸는 코드도 없다.
-- `BleIsolationTest`: `positioning/`, `CampusApplication.kt`, `BlePositioningBridge.kt` 밖의 소스(android/ 포함)가 BLE 추정 코드를 참조하면 실패한다. 7단계의 비교 레이어를 더할 때는 허용 목록을 명시적으로 늘린다.
-
-## PC 학습·평가 도구 (`tools/ble_train.py`)
-
-표준 라이브러리만 쓴다(Python 3.10 이상). 저장소 최상위에서 돌린다.
+관리자 토큰이 필요하고, 서버는 VPN 안에서만 열린다. 토큰은 환경 변수 `ADMIN_TOKEN`(server/README.md와 같은 이름)으로만 받는다. 숨긴 입력으로 받으므로 명령 기록 파일에 남지 않고, 끝나면(실패해도) 지운다.
 
 ```powershell
-# 1. 자료 받기: 토큰은 숨긴 입력으로 받는다. 명령에 토큰을 적지 않으므로 PowerShell 기록 파일에 남지 않는다.
-#    끝나면(실패해도) 환경 변수와 변수를 지운다.
 $secure = Read-Host -AsSecureString 'ADMIN_TOKEN'
 $env:ADMIN_TOKEN = [System.Net.NetworkCredential]::new('', $secure).Password
 try {
@@ -69,49 +44,309 @@ try {
   Remove-Item Env:ADMIN_TOKEN
   Remove-Variable secure
 }
+```
 
-# 2. 학습과 평가: 받아 둔 파일만 읽는다(네트워크 없음)
+- `GET /v1/admin/observations`와 `GET /v1/admin/scan-windows`를 `next`가 null이 될 때까지 받아 `observations.json`, `scan_windows.json`으로 쓴다.
+- 받은 건수가 첫 쪽의 `total`과 다르면 멈춘다. 받는 중에 보존 기간 삭제나 새 업로드가 있었을 수 있으니 다시 돌린다.
+- 리다이렉트를 따라가지 않는다(토큰이 다른 곳으로 가지 않게). 응답 크기 상한(16MB)과 같은 커서 반복 차단이 있다.
+
+### 2.2 학습과 평가 (`train`, 네트워크 없음)
+
+학습과 평가는 한 명령으로 함께 돈다. 받아 둔 파일만 읽으므로 서버 없이 몇 번이든 다시 계산할 수 있다.
+
+```powershell
 python tools/ble_train.py train --data history_ble/data --output history_ble/out `
   --map campus-route/data/bundle/map.json --model-version team-release-002
 ```
 
-> **경고**
-> - 실제 수집 자료(`observations.json`, `scan_windows.json`), `split.json`(실제 세션 ID), 실제 자료로 낸 보고서는 저장소에 넣지 않는다.
-> - `history_ble/`는 저장소 `.gitignore`의 `history_*/` 규칙으로 무시된다. 이 밖의 폴더에 쓰면 git이 무시하지 않으니 출력 폴더를 바꾸지 않는다.
-> - 실제 자료로 낸 보고서를 `docs/`에 올릴 때는 네 수치와 건수만 옮긴다. 세션 ID·기기 ID는 옮기지 않는다.
-> - 같은 내용이 `python tools/ble_train.py --help`에도 있다.
+- `--map`은 기준점(`origin`)을 읽는 데만 쓴다. 발행할 `map.json`을 준다.
+- `--model-version`은 발행 묶음 이름과 맞춰 정한다. 이 값이 폰 추정 결과의 `model_version`이 된다.
+- 선택 인자: `--test-sessions a,b` 또는 `--test-sessions-file 파일`(시험 세션 직접 지정), `--test-fraction`(기본 0.2), `--k`(기본 3), `--missing-rssi`(기본 -105), `--max-distance-db`(기본 12).
+- 쓰는 파일
 
-- `fetch`
-  - `observations.json`, `scan_windows.json`을 쓴다. `next`가 null이 될 때까지 받는다.
-  - 받은 건수가 첫 쪽의 `total`과 다르면 멈춘다. 받는 중에 보존 기간 삭제가 있었을 수 있으니 다시 돌린다.
-  - 리다이렉트를 따라가지 않는다(토큰이 다른 곳으로 가지 않게).
-- `train`이 쓰는 파일
-  - `model.json`: 발행 묶음에 넣을 모델
-  - `report.json`, `report.md`: 네 수치, 쌍 수, 창 방식별 수, 걸러 낸 자료와 이유
-  - `split.json`: 실제 세션 ID 목록. **저장소에 넣지 않는다.**
-- 세션 분할
-  - 기본: SHA-256(session_id)의 앞 8바이트가 2^64×0.2 미만이면 시험 세션이다. 다시 돌려도 같고, 세션이 늘어도 기존 배정은 바뀌지 않는다.
-  - `--test-sessions a,b` 또는 `--test-sessions-file`로 직접 지정할 수 있다.
-  - 분할은 창을 만들기 전에 세션 단위로 한다. guidance 자료는 쓰지 않는다.
-- 정답과 창
-  - 수신 창 표본이 있는 세션: 수신 창 경계를 쓴다. 정답은 **그 창에 붙은 GPS**다(출처 `gps`, 정확도 20m 이내, 창 끝에서 2초 이내). 수신이 없던 창도 분모에 들어가게 하려는 것이다(사용자 결정).
-  - 수신 창 표본이 없는 세션: 첫 관측부터 겹치지 않는 10초 창을 만든다. 정답은 관측의 GPS(출처 `gps`, 20m, 측정 후 3초 이내) 중 창 끝에 가장 가까운 것이고, 2초 이내여야 한다. 스캔 상태를 모르므로 예측 가능 비율의 분모에는 넣지 않고 오차 쌍에만 쓴다.
-  - 창은 `[시작, 끝)` 반열린 구간으로 관측을 나눈 뒤 `build_pattern`으로 패턴을 만든다. 이웃한 창이 관측을 나눠 갖지 않는다.
-  - 학습 창 조건: 정답이 있고, 1개 이상 수신했고, 수신 창이면 스캔이 10초 내내 정상이어야 한다.
+  | 파일 | 내용 |
+  |---|---|
+  | `model.json` | 발행 묶음에 넣을 모델(학습 세션만으로 만든다) |
+  | `report.json`, `report.md` | 네 수치, 쌍 수, 창 방식별 수, 걸러 낸 자료와 이유, 한계 건수 |
+  | `split.json` | 학습·시험 세션 ID 목록. **저장소에 넣지 않는다** |
+
+### 2.3 수신 구역 (`ble_coverage.py`, 네트워크 없음)
+
+```powershell
+python tools/ble_coverage.py --data history_ble/data `
+  --map campus-route/data/bundle/map.json --output history_ble/coverage
+```
+
+- `--map`에는 **발행할 지도의 `map.json`**을 준다. 출력 `map.json`은 이 파일에서 `coverage`만 바꾼 사본이고, 지도 버전(`version`)을 포함한 나머지는 그대로다. C가 지도를 새로 내면 그 `map.json`으로 다시 돌린다.
+- 쓰는 파일: `map.json`(사본), `cells.csv`(격자별 표본 수와 판정), `summary.json`, `summary.md`(받은 창, 센 표본, 경계 밖 표본, 사유별 제외, 구역별 칸·도형 수).
+- 출력이 입력 `map.json`을 덮어쓰게 되면 멈춘다(종료 코드 2). 커밋된 `campus-route/data/bundle/map.json`은 그대로 둔다(바꾸면 `test_export_bundle.py`, `ExportedBundleTest`가 깨진다).
+
+### 2.4 묶음 폴더 만들기
+
+아래 명령은 그대로 꾸민 자료로 돌려 확인했다(2026-12-10, scratchpad. 결과: 지문 29개, 구역 도형 4개, 두 검사 통과).
+
+```powershell
+# 1) 묶음 이름과 폴더를 정한다. --model-version과 같은 이름을 쓰면 헷갈리지 않는다.
+$bundle = 'history_ble/bundle/team-release-002'
+New-Item -ItemType Directory -Force $bundle | Out-Null
+
+# 2) 네 파일을 모은다.
+#    graph·destinations는 2.3의 --map과 같은 지도 버전이어야 한다(서버가 세 파일의 version을 대조한다).
+Copy-Item campus-route/data/bundle/graph.json, campus-route/data/bundle/destinations.json $bundle
+Copy-Item history_ble/coverage/map.json $bundle
+Copy-Item history_ble/out/model.json $bundle
+
+# 3) 발행 전에 검사한다: 서버의 실제 발행 검사(validate_release_assets)와 PC KNN 파서.
+#    앱 묶음 검사는 통과해도 KNN 파서가 거부하는 모델(missing_rssi 없음 등)이 있으므로 둘 다 돌린다.
+python -I -c "import json,sys; sys.path.insert(0, sys.argv[1]); from api import validate_release_assets; d=sys.argv[2]; a={n: json.load(open(d+'/'+n+'.json', encoding='utf-8')) for n in ('map','graph','destinations','model')}; validate_release_assets(a); sys.path.insert(0, sys.argv[3]); import ble_positioning as bp; bp.KnnModel.from_dict(a['model']); print('ok', a['model']['model_version'], len(a['model']['fingerprints']), 'fingerprints,', len(a['map']['coverage']), 'coverage shapes, map version', a['map']['version'])" server $bundle tools
+```
+
+- 마지막 줄이 `ok ...`를 찍으면 통과다. 실패하면 예외 메시지가 나온다.
+- 앱의 묶음 검사(`checkBundle`/`loadBundle`)는 PC에서 따로 돌리는 명령이 없다. 같은 도구로 꾸민 자료에서 만든 파일이 앱 검사를 통과하는지는 `BBundleFixtureTest`가 확인한다. 실제 자료로 만든 묶음은 폰에 설치할 때 앱이 다시 검사한다.
+
+### 2.5 관리자가 발행한다 (B는 하지 않는다)
+
+B는 묶음 폴더를 만드는 데까지만 한다. 발행은 관리자가 한다(server/README.md "배포와 롤백").
+
+1. 묶음 폴더의 네 파일(`map.json`, `graph.json`, `destinations.json`, `model.json`)을 **서버 PC**의 폴더로 옮긴다. `source_dir`는 서버 PC 기준 경로다.
+2. 관리자 화면(`server/admin.html`)이나 `POST /v1/admin/releases`(ADMIN_TOKEN)로 발행한다. `compatibility`는 1이어야 한다(`ReleaseInstaller`가 1만 받는다). 같은 버전 이름은 다시 쓸 수 없다.
+
+   ```json
+   {"version": "team-release-002", "compatibility": 1, "source_dir": "<서버 PC의 폴더>", "candidate_ids": []}
+   ```
+3. 폰은 수집 실험실의 "지도·그래프·모델 업데이트"(또는 지도 도구 메뉴의 "지도 업데이트")로 받는다. 새 모델은 설치 다음 관측 창부터 쓰인다. 안내 중에는 업데이트가 잠긴다.
+
+## 3. 폰에서 켜는 법
+
+### 3.1 비교 표시 (GPS와 BLE를 함께)
+
+1. 홈 2D 지도 오른쪽 위의 "지도 도구" 메뉴(＋)에서 **센서 수집**을 눌러 수집 실험실을 연다.
+2. 모드에서 **"평가 · GPS 라벨"**을 고르고 **"선택한 모드 시작"**을 누른다.
+3. 홈(또는 경로 미리보기)으로 돌아오면 2D 지도에 비교 카드와 표식이 보인다.
+   - GPS는 원(기존 파란 점), BLE는 진회색 속 빈 마름모에 "BLE" 글자다. 둘을 점선으로 잇는다.
+   - 카드에 두 위치 사이 거리(m)가 나온다. 단, GPS가 `VALID`이고, 출처가 `gps`이며 Mock이 아니고, GPS 측정 시각과 BLE 창 끝 시각의 차이가 5초 이하일 때만 숫자를 낸다. 아니면 사유만 보인다(GPS 없음 / 오래됨 / 불확실(±m) / 출처 아님 / 시각 차 N초).
+   - BLE 추정이 없으면 "BLE 추정 없음"과 사유(모델 없음 / 맞는 지문 없음 / 최근 15초 추정 없음)가 나온다.
+   - `uncertain`이면 마름모와 범위 원을 점선으로 그리고 라벨을 "BLE?"로 하며 사유(수신 센서 1개 / 범위 Nm)를 적는다.
+4. 끄려면 실험실에서 **"수집 중지"**를 누른다.
+
+- 비교 표시는 수집이 돌고 있고 모드가 `evaluation`일 때만 나온다. `collection` 모드에서는 추정은 하지만(후보 기록용) 지도에 표시하지 않는다. `guidance` 모드, 중지 상태, 안내 화면에서는 없다.
+- 3D에서는 "BLE 비교는 2D 지도에서만 표시"라는 문구만 나온다.
+- 지금 기본 지도에는 모델이 없으므로, 발행 전에는 "BLE 추정 없음 · 모델 없음"만 보인다.
+
+### 3.2 수신 구역
+
+- 홈과 경로 미리보기의 2D 지도 위쪽 컨트롤 줄("전체" 다음)에 있는 **"수신 구역"** 버튼으로 켜고, **"구역 끄기"**로 끈다. 기본은 꺼짐이다. 3D에서는 버튼이 없다. 안내 화면에는 없다.
+- 켠 상태는 화면 회전에는 남지만 앱을 다시 시작하면 꺼짐으로 돌아간다(`rememberSaveable`).
+- 색과 무늬(투명도 약 0.2, 캠퍼스 경계로 자름)
+
+  | 구역 | 색 | 무늬 | 테두리 |
+  |---|---|---|---|
+  | 수신 가능 | 주황 E65100 | 채움만 | 실선 |
+  | 불안정 | 노랑 F9A825 | 한 방향 빗금 | 파선 |
+  | 미수신 | 빨강 C62828 | 교차 빗금 | 실선 |
+  | 미조사 | 회색 9E9E9E | 점선 빗금 | 없음 |
+
+- 미조사는 캠퍼스 경계 안에서 어느 도형에도 들지 않는 곳이다. `coverage`가 비어 있으면 경계 전체가 미조사이고 범례에 "수신 구역 자료 없음 · 전부 미조사"가 나온다. 지금 기본 지도가 이 상태다.
+- 그리는 순서: 수신 구역 → 도로·건물·경로 → 현재 위치 → BLE 표식. 파란색(직접 경로·현재 위치)과 초록색(공유 경로)은 쓰지 않았다.
+
+## 4. 중앙값 규칙 (RSSI 패턴)
+
+A의 `android/.../RssiPattern.java`(aa548b5)와 같은 의미다. 폰(Kotlin `buildRssiPattern`), PC(`ble_positioning.build_pattern`), A의 Java가 같은 결과를 낸다.
+
+| 항목 | 규칙 |
+|---|---|
+| 창 범위 | `end − 10000 ≤ elapsed_ms ≤ end`, **양 끝 포함**. `elapsed_ms = elapsed_ns / 1_000_000`(정수 나눗셈, 버림) |
+| 센서 ID | `SensorIdentity.normalize`로 정규화(opensrc1..5 별칭 포함). null이면 뺀다. Python은 같은 정규식을 `re.ASCII`로, 앞뒤 공백은 Java `trim()`처럼 U+0000~U+0020만 지운다 |
+| 미수신 센서 | 패턴에서 뺀다. -105를 관측으로 저장하지 않는다(대입값은 KNN 계산 안에서만 쓴다) |
+| `rssi_median` | 홀수 개면 가운데 값, **짝수 개면 가운데 두 값의 산술평균**. 실수 그대로 둔다(예: -65.5). BLE 경로 확인(`ble/RoutePattern.kt`)의 짝수 규칙과 같다 |
+| `count` | 창 안의 수신 횟수 |
+| `age_ms` | `end − 가장 최근 elapsed_ms` |
+| 순서 | 센서 ID 순 |
+
+- 폰에서 창 끝(`end`)은 TeamBridge가 넘긴 목록에서 elapsed가 가장 큰 관측의 elapsed다. A_HANDOFF는 `SystemClock.elapsedRealtime()`을 쓰라고 하지만, 받은 목록 기준이면 재생해도 결과가 같다. 같은 관측 목록과 같은 끝 시각이면 두 방법의 결과는 같다.
+- PC 학습 도구는 창을 `[시작, 끝)`으로 나눈 뒤 같은 `build_pattern`을 부른다. 이웃한 창이 관측을 나눠 갖지 않는다.
+- 같음을 지키는 시험: `RssiPatternParityTest`(Kotlin)가 공용 파일의 `pattern_cases` 5경우마다 A의 `RssiPattern.from`을 기대값과, B의 `buildRssiPattern`을 Java 결과와 비교한다(중앙값은 비트까지). Python `test_pattern_cases`도 같은 파일을 읽는다.
+
+**A의 RssiPattern으로 바꿔 끼우려면**: `BlePositionTracker`에서 `buildRssiPattern(...)` 대신 받은 `Observation` 목록과 같은 `end`로 `RssiPattern.from(list, end)`을 부르고, 결과를 KNN 입력 형태로 옮긴다. `RssiPatternParityTest`가 통과하는 동안은 결과가 바뀌지 않는다. `patternAt(elapsedRealtime())`으로 바꾸면 창 끝이 달라지므로 tracker 시험(만료·세션 경계)을 다시 봐야 한다. 이번에는 바꾸지 않았다.
+
+## 5. KNN과 폰 연결
+
+### 5.1 계산 규칙
+
+지시서 §2.4를 그대로 구현했다. `k`, `missing_rssi`, `max_distance_db`는 `model.json`에서 읽고 코드에 박지 않았다.
+
+- 거리: 입력과 지문 중 한쪽이라도 수신한 센서만 비교. √(차이 제곱 합 ÷ 비교한 센서 수), dB.
+- 이웃: 거리 ≤ `max_distance_db`(같으면 포함), 작은 순, 같으면 `fingerprints` 앞쪽 먼저, 최대 `k`개.
+- 위치: 로컬 미터 좌표(R = 6,371,000, 기준점은 `map.json` `origin`)에서 가중치 1 ÷ (거리 + 1)로 평균하고 위경도로 되돌린다. 범위는 이웃까지 거리의 최댓값(최소 10m). 수신 센서 1개이거나 범위 > 50m면 `uncertain`.
+- 폰과 PC는 같은 시험 파일(`tools/fixtures/knn_cases.synthetic.json`, 9경우)을 읽고, 좌표 0.5m·범위 0.1m 이내로 같다.
+
+### 5.2 구성
+
+| 파일 | 역할 |
+|---|---|
+| `BlePositioningBridge.kt` | 통합 앱의 유일한 `TeamBridge.Listener`. `CampusApplication.onCreate`에서 설치한다. 관측은 B로, `onHeading`은 D 자리로 비워 둔다 |
+| `BlePositionTracker.kt` | 추정할지 판단, 모델 캐시, 화면용 상태(Android 의존 없음) |
+| `BundleModelLoader.kt` | 설치된 묶음의 `model`·`map`(확장자 없음)을 읽는다 |
+
+`android/`는 고치지 않았다. 어댑터는 `CollectionEngine`과 같은 패키지에 있어서 package-private인 `bridge`, `running`, `sessionId`, `releases`, `activeMode`를 읽는다.
+
+**언제 추정하는가**
+- 수집이 실행 중이고 관측의 mode가 `collection` 또는 `evaluation`일 때만 추정한다.
+- `guidance`와 수집 중지 상태에서는 패턴, 모델 읽기, KNN, 제출을 모두 하지 않는다.
+- 실험실의 "마지막 세션 재생"은 수집 중지 상태에서 돌기 때문에 추정하지 않는다.
+
+**모델 읽기**
+- 설치 폴더(`ReleaseInstaller.activeDirectory()`)의 `model`과, 기준점으로 쓰는 `map`의 `origin`을 읽는다.
+- 관측 창마다(최대 1초에 1회) 설치 폴더를 확인하고, 바뀌었을 때만 다시 읽는다. 설치나 rollback 뒤 다음 창부터 새 모델이 쓰인다.
+- 다음은 모두 "모델 없음"이다. 추정도 제출도 하지 않는다.
+  - 묶음 없음, 파일 없음, 20MB 초과, JSON 오류, origin 없음, 지문 0개
+  - 앱 묶음 검사는 통과했지만 KNN 파서가 거부한 모델(예: `missing_rssi`, `max_distance_db` 없음, `k`가 정수가 아님). 그래서 2.4의 PC 검사를 발행 전에 돌린다.
+
+**결과(`PositionEstimate`)**
+- `session_id`, `utc_ms`, `elapsed_ns`: 받은 창에서 `elapsed_ns`가 가장 큰 관측(같으면 목록의 뒤)의 값. 이 관측의 시각이 패턴 창의 끝이다.
+- `status`, `latitude`, `longitude`, `uncertainty_m`: KNN 결과. `unknown`이면 좌표와 범위가 null인 채로 제출한다.
+- `model_version`: `model.json`의 값. 파일에 없으면 null이다. 다른 값으로 채우지 않는다. 학습 도구가 내는 `model.json`에는 항상 들어 있다.
+- 결과는 A의 `PositionSink`로 돌려준다. A의 sink는 실행 중이고, 후보 동의가 있고, guidance가 아니고, 세션이 같은 것만 `candidate_positions.jsonl`에 기록한다.
+- **후보 제출**: 수집·비교 세션의 후보 제출에만 position_estimates로 포함되고, 안내 세션 제출은 source=gps인 점만 고르므로 BLE 추정이 들어가지 않는다. (근거: `CandidateClient.prepare`가 안내 세션이면 `source`가 `gps`인 줄만 고른다. B 결과에는 `source` 항목이 없다.)
+
+**스레드**
+- `TeamBridge`는 `CollectionEngine.inference`(단일 스레드)에서, 자기 모니터 밖에서 리스너를 부른다. 추정 계산은 모두 이 스레드에서 돈다. 큰 모델을 처음 읽을 때는 이 큐가 잠시 밀리지만 관측은 버려지지 않는다.
+- 메인 스레드에서는 A의 sink 후처리, `BlePositioningBridge.current()`, `evaluationRunning()`만 돈다.
+- 화면용 상태는 수집 중지, 세션 변경, 마지막 추정 후 15초 경과 때 `Inactive`로 지운다. TeamBridge는 패킷이 없으면 부르지 않으므로 이 만료가 필요하다.
+
+**D와의 관계**
+- `TeamBridge`의 리스너 자리는 하나뿐이다. 2026-12-10에 모든 로컬·원격 브랜치에서 `setListener`를 부르는 곳은 시험 코드뿐이었다.
+- D가 방향을 받으려면 `setListener`를 다시 부르지 말고 이 어댑터의 `onHeading`에 연결한다(`docs/INTEGRATION.md` §5 "공용 어댑터 하나").
+
+**안내와 분리한 방법**
+- 화면용 타입(`BlePositionView`, `BleComparison`)은 안내 위치 타입(`MapFix`, `MapLocationState`)이 아니고, 서로 바꾸는 코드도 없다.
+- `BleIsolationTest`: 허용 목록(`positioning/`, `CampusApplication.kt`, `BlePositioningBridge.kt`, `ui/map/BleComparisonSource.kt`) 밖의 소스(android/ 포함)가 BLE 추정 코드를 참조하면 실패한다. `ui/navigation/NavigationScreen.kt`가 BLE 레이어 이름을 참조해도 실패한다.
+
+## 6. 학습·평가 규칙
+
+- **정답 위치**: 출처 `gps`, 정확도 20m 이내, 측정 후 3초 이내. `gps_provider`가 없는 옛 관측은 쓰지 않는다. 걸러 낸 관측은 사유별로 보고서에 센다.
+- **세션 분할**: 창을 만들기 전에 세션 단위로 한다. 같은 세션은 한쪽에만 들어간다. `guidance`는 쓰지 않고 `collection`, `evaluation`만 쓴다.
+  - 기본: SHA-256(session_id UTF-8)의 앞 8바이트(부호 없는 정수)가 2^64 × 0.2 미만이면 시험 세션. 다시 돌려도 같고, 세션이 늘어도 기존 배정은 바뀌지 않는다.
+  - `--test-sessions`나 `--test-sessions-file`로 지정하면 그것이 우선한다. 보고서에 쓴 방법을 적는다.
+- **창과 정답**
+  - 수신 창 표본이 있는 세션: 수신 창 경계를 쓰고, 정답은 그 창에 붙은 GPS(출처 `gps`, 20m, 창 끝 2초 이내)다.
+  - 수신 창 표본이 없는 세션: 첫 관측부터 겹치지 않는 10초 창. 정답은 관측 GPS(3초 규칙) 중 창 끝에 가장 가까운 것, 2초 이내. 스캔 상태를 모르므로 예측 가능 비율의 분모에서 빼고 오차 쌍에만 쓴다.
+  - 학습 창: 정답이 있고, 1개 이상 수신했고, 수신 창이면 스캔이 10초 내내 정상(`interruption`=`none`, `scan_active_ms`=10000).
   - 시험에서 스캔이 멈췄던 수신 창은 분모에도 쌍에도 넣지 않는다.
-- 네 수치
+  - 보고서에 창 방식(수신 창 경계 / 관측 기준 10초)별 창 수를 학습·시험 각각 적는다.
+- **네 수치**
   - 오차 중앙값: 위치를 낸(`valid`/`uncertain`) 시험 창의 BLE–GPS 거리 중앙값. `valid`만의 중앙값도 함께 적는다.
-  - 보행 시간: 시험 세션별 수신 창(없으면 관측) 범위의 합. 멈춘 구간과 뺀 창도 들어간다.
-    - 옆에 "평가에 쓴 창 시간"(`evaluated_window_time_s`)을 함께 적는다. 추정기에 넣어 채점한 시험 창 수 × 10초다(정상 스캔·정답 있는 수신 창과 정답 있는 관측 기준 창).
+  - 시험 세션 수.
+  - 보행 시간: 시험 세션별 수신 창(없으면 관측) 범위의 합. 멈춘 구간과 뺀 창도 들어간다. 옆에 "평가에 쓴 창 시간"(채점한 시험 창 수 × 10초)을 함께 적는다.
   - 예측 가능 비율: 정상 스캔이고 `gps` 정답이 붙은 시험 수신 창 중 위치를 낸 창의 비율.
-- 한계(사용자 결정): 학습 창의 RSSI 중앙값이 `missing_rssi`와 같거나 낮아도 바꾸지 않는다. 같은 값은 KNN 규칙에서 "미수신"으로 읽히고, 더 낮은 값은 "수신"으로 남는다. 두 경우의 건수를 보고서 `limits`에 적는다.
-- 시험(`tools/test_ble_train.py`, 꾸민 자료만 쓴다)
-  - 낸 `model.json`은 `server/api.py`의 `validate_release_assets`를 import해 `campus-route/data/bundle`의 map·graph·destinations와 함께 검사한다.
-  - 앱 묶음 검사(`checkBundle`/`loadBundle`) 시험은 6단계에서 더한다.
+- 목표는 쌍 100개 이상에서 오차 중앙값 30m 이내다. 미달해도 안내에는 영향이 없다. 미달하면 측정값과 원인을 그대로 적는다. 수치를 좋게 하려고 자료를 고르거나 시험 세션을 학습에 섞지 않는다.
 
-## 문서 불일치 (고치지 않고 기록)
-- `docs/INTEGRATION.md:87`은 "TeamBridge 내부 동기화 구간에서 콜백을 호출한다"고 적었다. 실제 코드(`TeamBridge.accept`)는 모니터 밖에서 호출한다.
+## 7. 수신 구역 규칙
 
-## 검증하지 못한 것
-- 실제 기기 동작: 실제 BLE 수신 중 추정, 묶음 설치 후 다시 읽기, 메인 스레드가 막히지 않는지. 기기가 없어 확인하지 못했고, 빌드와 JVM 단위 시험으로만 확인했다.
-- 실제 서버 자료로 한 학습과 평가: 하지 않았다. 관리자 토큰은 사용자가 직접 다루므로 `fetch`는 꾸민 응답으로만 시험했다. 실제 서버에 붙여 본 적은 없다.
+- 격자: 한 변 25m, 원점은 `map.json` `origin`, 칸 = `floor(x/25), floor(y/25)`(로컬 좌표는 §5.1과 같은 R = 6,371,000).
+- 셈에 넣는 표본: `interruption`=`none`, `scan_active_ms`=10000, `gps_provider`=`gps`, 정확도 ≤ 20m, `gps_age_ms` ≤ 2000, 캠퍼스 경계(`map.json` `boundary`) 안.
+- 칸마다 먼저 맞는 것: 표본 5개 미만 → 미조사(도형 없음), 80% 이상 수신 없음 → `none`, 80% 이상 센서 2개 이상 → `available`, 나머지 → `unstable`. 비율은 정수 비교(`5·n ≥ 4·전체`)로 한다.
+- `sensor_counts` 이름은 SensorIdentity 규칙으로 정규화하고 01~34 밖은 빼고 센다. 패킷 수 1 이상만 수신이다.
+- 도형: 같은 구역의 칸을 가로 run으로 묶고, 같은 폭의 연속 행을 세로로 합친 직사각형. 꼭짓점 4개 `[lat, lon]`, 남서쪽부터 반시계, 소수 7자리. 순서는 구역(available, unstable, none) 다음 (iy, ix). 결과는 결정적이다.
+
+## 8. 지시서와 다르게 정한 점과 이유
+
+| 지시서 | 정한 것 | 이유 |
+|---|---|---|
+| §2.2 `rssi_median`은 "정수" | 실수 그대로(-65.5 등) | 같은 절의 "짝수면 BLE 경로 확인과 같게"(산술평균)와 충돌한다. A의 `RssiPattern`도 실수로 넘긴다 |
+| §2.2 패턴 함수가 없으면 B 쪽에 만든다 | B의 Kotlin 패턴을 유지하고 A의 Java와 같음을 시험으로 고정 | 작업 중 A의 `RssiPattern.java`가 합류했다(1eab6fc). 바꿔 끼우면 tracker와 시험을 고쳐야 해서 미뤘다(§4) |
+| §2.3 "서버와 앱이 `type`/`k` 검사" | 우리 출력이 앱 검사까지 통과하게 하고, 발행 전 PC 검사(§2.4)를 더했다 | 서버 `validate_release_assets`는 `type`/`k`를 보지 않는다 |
+| §2.4 "수신한 센서" | 패턴에 있고 `sensor_order`에도 있는 센서만 센다 | `sensor_order` 밖 센서는 비교할 수 없다. 무시한 수를 보고서에 적는다 |
+| §2.4 미수신 판정 | 입력 쪽은 패턴에 있으면 값과 관계없이 수신(-105로 받아도 수신). 지문 쪽은 값이 `missing_rssi`와 **같으면** 미수신 | 지문에는 "미수신" 표시가 따로 없어 대입값으로만 구별된다(사용자 결정) |
+| §2.5 정답 위치 | 수신 창이 있는 세션은 수신 창에 붙은 GPS(창 끝 2초 이내)를 정답으로 쓴다 | 수신이 없던 창도 예측 가능 비율 분모에 넣기 위해서다(사용자 결정). 관측 3초 규칙은 수신 창이 없는 세션에만 쓴다 |
+| §2.5 예측 가능 비율 | 수신 창이 없는 세션의 창은 분모에서 뺀다 | 스캔이 정상이었는지 알 수 없다 |
+| §2.6 정확도 20m만 | 수신 창 GPS 나이 2초 이하도 요구한다 | 수집 앱은 30초 지난 위치도 붙인다. 그대로 쓰면 25m 칸을 벗어날 수 있다(사용자 결정) |
+| §3.2 "uncertain이면 그렇게 보이게" | 점선 마름모·점선 범위 원·"BLE?" 라벨과 사유 | 지시서는 방법을 정하지 않았다 |
+| §3.2 두 위치 사이 거리 | GPS 조건(§3.1)을 만족할 때만 숫자를 낸다. 시각 차 5초 이하 | 오래되거나 불확실한 GPS와의 거리는 오해를 부른다(사용자 결정) |
+| §3.5 `map.json`에 coverage를 넣은 사본 | 커밋된 `data/bundle/map.json`은 그대로 두고 `history_ble/coverage/`에만 쓴다 | 커밋된 파일을 바꾸면 기존 시험 2개가 깨진다. 실제 자료에서 나온 파일을 저장소에 넣지 않기 위해서도다 |
+| 재생 | 실험실 "마지막 세션 재생"은 추정하지 않는다 | 수집 중지 상태에서 돈다(사용자 결정) |
+
+**그 밖의 결정(작업 계획 (3)절과 단계별 사용자 결정)**
+- 학습 창 중앙값이 `missing_rssi` 이하여도 바꾸지 않는다. 같은 값은 KNN에서 미수신으로, 더 낮은 값은 수신으로 읽힌다. 두 경우의 건수를 보고서 `limits`에 적는다(§10 한계).
+- 모델이 없거나 지문이 0개면 추정하지 않는다(Python `None`, Kotlin `null`, 공용 시험 파일 `no_model`).
+- `model_version`이 파일에 없으면 null로 둔다.
+- 엔진은 앱 시작 때 만든다(스캔·GPS는 시작하지 않는다).
+- 수신 구역 버튼은 `CampusMapPanel` 위쪽 컨트롤 줄에 두고, A의 "지도 도구" 메뉴는 고치지 않았다. A 파일(`CampusMapPanel.kt`, `MainActivity.kt`, `HomeScreen.kt`, `RoutePreviewScreen.kt`)은 줄 끝에 기본값 있는 인자를 덧붙이거나 새 줄을 넣는 방식으로만 고쳤다.
+- 수신 구역 도형 중 쓸 수 없는 것(모르는 zone, 점 3개 미만, 범위 밖 좌표)은 앱이 읽을 때 빼고 지도는 그대로 읽는다. 앱 묶음 검사(`checkMap`)는 바꾸지 않았다.
+
+## 9. 시험과 검증
+
+| 곳 | 시험 | 내용 |
+|---|---|---|
+| `tools/` | `test_ble_positioning.py` | 공용 시험 파일 전부(KNN 9, 패턴 5, 센서 ID 20) |
+| | `test_ble_train.py` | 세션 분할(누출 없음), 정답 조건(출처·20m·3초·provider 없음), 멈춘 창, 분모, `fetch`의 토큰(환경 변수만)·건수 대조·리다이렉트 차단(로컬 HTTP 서버 두 개로 301/302/303/307/308을 다른 서버와 같은 서버로 보내 보고, 따라가지 않고 `HTTP 코드`로 멈추며 두 번째 요청이 없어 토큰이 다시 실리지 않음을 확인), `validate_release_assets` 통과 |
+| | `test_ble_coverage.py` | 네 구역 고정 자료, 80% 경계, 멈춘 창 제외, 경계 밖, 직사각형 묶기, 출력이 coverage 말고 원본과 같음, `validate_release_assets` 통과 |
+| | `test_b_bundle_fixture.py` | 앱 시험용 꾸민 묶음이 지금 도구 출력과 같은지 |
+| `campus-route` | `KnnFixtureTest`, `RssiPatternParityTest` | 같은 공용 시험 파일, A의 Java와 비교 |
+| | `BundleModelLoaderTest`, `BlePositionTrackerTest`, `BlePositioningBridgeTest`, `BleIsolationTest` | 모델 없음, 모드·세션·만료, 실제 TeamBridge 경유, 안내와 분리 |
+| | `BBundleFixtureTest` | 도구로 만든 꾸민 `model`·`map`이 실제 `checkBundle`/`loadBundle`을 통과하고 `Campus.coverage`가 맞는지 |
+| | `BleComparisonReadoutTest`, `CoverageLayerTest` | 거리 표시 조건, 구역 판정 |
+
+- 시험 자료는 모두 꾸민 것이고 이름(`synthetic`)이나 주석으로 밝혔다.
+- 각 단계에서 규칙을 일부러 깨 시험이 실패하는지 확인했다(깨 본 규칙은 단계마다 10개 안팎이고, 결과가 같아지는 변이 1개 말고는 모두 시험이 실패했다).
+- 마지막 전체 검증 결과는 `campus-route/docs/VALIDATION.md`의 B 절에 있다.
+
+## 10. 하지 못한 것과 이유, 한계
+
+**하지 못한 것**
+- **실제 서버 자료로 한 학습·평가·수신 구역**: 하지 않았다. 관리자 토큰과 서버 자료는 사용자가 직접 받기로 했다. `fetch`는 꾸민 응답으로만 시험했고 실제 서버에 붙여 보지 않았다. 그래서 `docs/`에 실제 자료 보고서가 없다.
+- **실기기 동작**: 기기가 없어 확인하지 못했다. 빌드와 JVM 단위 시험으로만 확인했다. 확인하지 못한 것: 실제 BLE 수신 중 추정, 묶음 설치 후 다시 읽기, 메인 스레드 부하, Canvas 그림·잘림·범례·카드 배치, 좁은 화면에서 버튼, 평가 수집 중 실제 표시, 15초 만료, 앱이 백그라운드에서 돌아올 때.
+- **발행**: 지시서대로 하지 않았다(관리자 몫).
+- **Kotlin 쪽 6단계 변이 확인**: 꾸민 묶음 시험의 Kotlin 쪽은 규칙을 깨 보는 확인을 하지 않았다(Python 쪽은 했다).
+- PowerShell `Read-Host` 대화형 입력은 돌려 보지 않았다. 변환 줄은 더미 값으로만 확인했다.
+
+**한계**
+- 오차 평가는 BLE 추정과 GPS의 차이다. GPS 자체 오차가 섞여 있다.
+- 지문 중앙값이 `missing_rssi`와 같으면 미수신으로 읽힌다. 실제로 -105를 받은 값이 이렇게 사라질 수 있다. 건수는 보고서 `limits`에 있다.
+- 수신 구역 도형은 칸 단위라 캠퍼스 경계 밖까지 걸칠 수 있다. 화면에서는 경계로 자른다.
+- 투영 반지름: 지도 `boundary`와 앱 투영은 R = 6,371,008.8, B 규칙은 6,371,000이다. 경계 안 판정 차이는 mm 수준이다.
+- `data/bundle/map.json`이 바뀌면 `python tools/make_b_bundle_fixture.py`로 앱 시험 자료를 다시 만들어야 한다(Python 시험이 알려 준다). Kotlin `BBundleFixtureTest`는 지도 버전 문자열과 패턴 34개를 고정해 두었다.
+
+## 11. 확인 필요 항목
+
+- `server/knn/train.py`(aa548b5)가 지시서 §3.4(PC 학습 도구)와 겹친다. 서버 DB에서 KNN을 학습하고 1000패킷마다 돈다. 대조해 본 차이: `collection` 모드만 쓰고, 창이 utc 10초 슬롯이며, 세션을 무작위 셔플로 나누고, 수신 창 기반 예측 가능 비율이 없다. 어느 쪽 모델을 발행할지 **팀 확인이 필요하다.** B는 계산 규칙 대조용으로만 읽었다.
+- 실제 자료 학습·평가는 사용자가 자료를 받은 뒤 돌린다(§12).
+- `PositionEstimate.status`(`valid`/`uncertain`/`unknown`)와 `uncertainty_m`의 뜻을 B는 지시서 §2.4대로 정했다. `docs/INTEGRATION.md:106`은 "B·D가 합의해야 한다"고 적었으므로 D와 확인이 필요하다.
+
+## 12. 다른 문서와 맞지 않는 점 (고치지 않고 기록)
+
+다른 팀원의 문서이므로 고치지 않았다.
+
+- 팀 문서가 BLE를 안내 위치에 쓰는 것을 전제로 한다. 지시서는 안내에 GPS만 쓴다.
+  - `docs/INTEGRATION.md:64`: `guidance` 모드의 용도를 "GPS 없이 B의 위치 추정·D 연동"으로 적었다.
+  - `docs/INTEGRATION.md:68`, `README-AE.md:40`: "BLE를 실제 위치 추정에 사용하므로" 안내 모드에서도 위치 권한을 요청한다고 적었다.
+  - `campus-route/docs/D2_INTEGRATION.md:39`: 지도 위치가 "B의 BLE 융합 결과가 아니다"라며 융합을 나중 일로 둔다.
+- `docs/INTEGRATION.md:87`: "TeamBridge 내부 동기화 구간에서 콜백을 호출한다"고 적었다. 실제 코드(`TeamBridge.accept`)는 모니터 밖에서 호출한다.
+- `docs/INTEGRATION.md:68`: 위치 라벨을 30초·100m로 쓴다. B 학습·평가는 지시서대로 `gps`·20m·3초(수신 창은 2초)로 더 엄격하게 거른다.
+- `docs/A_HANDOFF.md:3`: B가 `patternAt(SystemClock.elapsedRealtime())`을 쓴다고 적었다. B는 받은 목록에서 계산한다(§4).
+- 팀 데이터 계약 문서에 `gps_provider`가 없다(코드에는 있다). 옛 자료는 provider가 없어 정답에서 빠진다(지시서와 같다).
+- 지시서 §2.3은 서버도 `type`/`k`를 검사한다고 했지만 `server/api.py` `validate_release_assets`는 하지 않는다. server/README.md("B/C 파일 내부 스키마의 의미적 호환성 검사는 팀이 추가")와는 맞는다.
+
+## 13. 실제 자료 결과 (돌린 뒤 채운다)
+
+> **아직 돌리지 않았다.** 아래는 빈 자리다. `history_ble/out/report.md`와 `history_ble/coverage/summary.md`에서 수치와 건수만 옮긴다. 세션 ID·기기 ID는 옮기지 않는다.
+
+| 항목 | 값 |
+|---|---|
+| 자료를 받은 날짜 | (미실행) |
+| 받은 관측 / 수신 창 표본 건수 | (미실행) |
+| 모델 버전(`--model-version`) | (미실행) |
+| 세션 분할 방법 | (미실행) |
+| 학습 세션 수 / 시험 세션 수 | (미실행) |
+| 지문 수 / 센서 수 | (미실행) |
+| **오차 중앙값** (쌍 수) | (미실행) |
+| `valid`만의 오차 중앙값 (쌍 수) | (미실행) |
+| **시험 세션 수** | (미실행) |
+| **보행 시간** (평가에 쓴 창 시간) | (미실행) |
+| **예측 가능 비율** | (미실행) |
+| 목표(쌍 100개 이상, 중앙값 30m 이내) 달성 | (미실행) |
+| 걸러 낸 관측과 이유 | (미실행) |
+| 한계 건수(`limits`) | (미실행) |
+| 수신 구역: 센 표본 / 받은 창, 경계 밖 표본 | (미실행) |
+| 수신 구역: 구역별 칸 수 / 도형 수 | (미실행) |
+| 목표 미달이면 원인 | (미실행) |

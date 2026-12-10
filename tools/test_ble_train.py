@@ -344,6 +344,66 @@ class FetchTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             bt.fetch_all(lambda path: {"total": 1, "next": None, "rows": [{"record": {}}]}, "scan-windows")
 
+    def test_redirect_is_not_followed_and_token_is_not_resent(self):
+        # Two local servers record every request (path, Authorization header).
+        # "origin" redirects; "elsewhere" stands for another host. The token is synthetic.
+        import http.server
+        import threading
+
+        token = "synthetic-admin-token"
+        log: list[tuple[str, str, str | None]] = []
+
+        def server(name, handle):
+            class Handler(http.server.BaseHTTPRequestHandler):
+                def do_GET(self):
+                    log.append((name, self.path, self.headers.get("Authorization")))
+                    handle(self)
+
+                def log_message(self, *args):
+                    pass
+            httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+            threading.Thread(target=httpd.serve_forever, daemon=True).start()
+            self.addCleanup(httpd.server_close)
+            self.addCleanup(httpd.shutdown)
+            return httpd, f"http://127.0.0.1:{httpd.server_address[1]}"
+
+        def ok(handler):
+            body = b'{"total": 0, "next": null, "rows": []}'
+            handler.send_response(200)
+            handler.send_header("Content-Type", "application/json")
+            handler.send_header("Content-Length", str(len(body)))
+            handler.end_headers()
+            handler.wfile.write(body)
+
+        _, elsewhere = server("elsewhere", ok)
+        target = {}
+
+        def origin_handle(handler):
+            if handler.path == "/ok":
+                ok(handler)
+                return
+            handler.send_response(int(handler.path.rsplit("/", 1)[1]))
+            handler.send_header("Location", target["url"])
+            handler.send_header("Content-Length", "0")
+            handler.end_headers()
+        _, origin = server("origin", origin_handle)
+
+        get = bt.http_getter(origin, token, timeout=5)
+        # Control: a normal response works and the recorder sees the token.
+        self.assertEqual(get("/ok")["rows"], [])
+        self.assertEqual(log, [("origin", "/ok", "Bearer " + token)])
+
+        for location in (elsewhere + "/v1/admin/observations", origin + "/ok"):
+            for code in (301, 302, 303, 307, 308):
+                with self.subTest(location=location, code=code):
+                    log.clear()
+                    target["url"] = location
+                    with self.assertRaisesRegex(RuntimeError, f"HTTP {code}"):
+                        get(f"/redirect/{code}")
+                    # Exactly one request was made: the redirect was not followed,
+                    # so no second request (with or without the token) went anywhere.
+                    self.assertEqual(log, [("origin", f"/redirect/{code}", "Bearer " + token)])
+
     def test_getter_rejects_non_http_and_empty_token(self):
         with self.assertRaises(ValueError):
             bt.http_getter("file:///etc/passwd", "synthetic-token")
