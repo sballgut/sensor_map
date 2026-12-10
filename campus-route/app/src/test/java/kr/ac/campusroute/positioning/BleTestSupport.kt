@@ -1,5 +1,6 @@
 package kr.ac.campusroute.positioning
 
+import com.example.sensorae.Observation
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.io.File
@@ -23,6 +24,13 @@ internal object BleTestSupport {
         return directory
     }
 
+    /** A SYNTHETIC collector observation (A's Observation) with only the fields the tracker reads. */
+    fun observation(sessionId: String?, mode: String?, sensorId: String?, rssi: Int, utcMs: Long, elapsedNs: Long) =
+        Observation().apply {
+            session_id = sessionId; this.mode = mode; sensor_id = sensorId
+            this.rssi = rssi; utc_ms = utcMs; elapsed_ns = elapsedNs
+        }
+
     /** One observation per pattern sensor at the same instant, so each median equals its RSSI. */
     fun observations(
         case: JsonObject,
@@ -30,8 +38,8 @@ internal object BleTestSupport {
         mode: String = "evaluation",
         elapsedNs: Long = 50_000_000_000L,
         utcMs: Long = 1_700_000_000_000L,
-    ): List<WindowObservation> = case.getAsJsonArray("pattern").map {
+    ): List<Observation> = case.getAsJsonArray("pattern").map {
         val sensor = it.asJsonObject
-        WindowObservation(sessionId, mode, sensor["sensor_id"].asString, sensor["rssi_median"].asInt, utcMs, elapsedNs)
+        observation(sessionId, mode, sensor["sensor_id"].asString, sensor["rssi_median"].asInt, utcMs, elapsedNs)
     }
 }

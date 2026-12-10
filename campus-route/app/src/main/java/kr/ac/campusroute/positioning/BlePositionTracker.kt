@@ -1,5 +1,7 @@
 package kr.ac.campusroute.positioning
 
+import com.example.sensorae.Observation
+import com.example.sensorae.RssiPattern
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -10,16 +12,6 @@ val ESTIMATED_MODES: Set<String> = setOf("collection", "evaluation")
 
 /** A comparison estimate older than this is no longer shown ("BLE 추정 없음"). */
 const val ESTIMATE_EXPIRY_NS = 15_000_000_000L
-
-/** Sensor ID, RSSI and time of one collector observation, plus its session and mode. No GPS fields. */
-data class WindowObservation(
-    val sessionId: String?,
-    val mode: String?,
-    val sensorId: String?,
-    val rssi: Int,
-    val utcMs: Long,
-    val elapsedNs: Long,
-)
 
 /**
  * Screen state for the comparison display only. It is deliberately not a location type of the
@@ -76,9 +68,9 @@ class BlePositionTracker(
      * Returns the record to submit through TeamBridge, or null when nothing is estimated
      * (not running, not a collection/evaluation window, or model missing).
      */
-    fun onWindow(observations: List<WindowObservation>, nowNs: Long): PositionRecord? {
+    fun onWindow(observations: List<Observation>, nowNs: Long): PositionRecord? {
         val last = latest(observations)
-        val sessionId = last?.sessionId
+        val sessionId = last?.session_id
         val mode = last?.mode
         if (last == null || sessionId.isNullOrEmpty() || mode == null || mode !in ESTIMATED_MODES || !isRunning()) {
             mutable.value = BlePositionView.Inactive
@@ -86,11 +78,11 @@ class BlePositionTracker(
         }
         if (!sameSession(mutable.value, sessionId, mode)) mutable.value = BlePositionView.Inactive
         val loaded = modelFor(activeDirectory())
-        val window = observations.filter { it.sessionId == sessionId && it.mode == mode }
-        val endMs = last.elapsedNs / 1_000_000L
-        val pattern = buildRssiPattern(window.map { BleReading(it.sensorId, it.rssi, it.elapsedNs) }, endMs)
+        val window = observations.filter { it.session_id == sessionId && it.mode == mode }
+        // A's pattern (B_TASK.md 2.2); the window ends at the newest observation of the window.
+        val pattern = RssiPattern.from(window, last.elapsed_ns / 1_000_000L)
         val ready = loaded as? LoadedModel.Ready
-        val estimate = ready?.let { estimateKnn(it.model, pattern, it.origin) }
+        val estimate = ready?.let { estimateKnn(it.model, pattern.medians(), it.origin) }
         if (!isRunning()) {
             // Collection stopped while this window was being computed.
             mutable.value = BlePositionView.Inactive
@@ -101,11 +93,11 @@ class BlePositionTracker(
             mutable.value = BlePositionView.ModelMissing(sessionId, mode, reason)
             return null
         }
-        mutable.value = BlePositionView.Estimated(sessionId, mode, last.utcMs, last.elapsedNs, estimate, nowNs)
+        mutable.value = BlePositionView.Estimated(sessionId, mode, last.utc_ms, last.elapsed_ns, estimate, nowNs)
         return PositionRecord(
             sessionId = sessionId,
-            utcMs = last.utcMs,
-            elapsedNs = last.elapsedNs,
+            utcMs = last.utc_ms,
+            elapsedNs = last.elapsed_ns,
             latitude = estimate.latitude,
             longitude = estimate.longitude,
             uncertaintyM = estimate.uncertaintyM,
@@ -142,10 +134,14 @@ class BlePositionTracker(
     }
 
     private companion object {
+        /** KNN input: sensor ID -> `rssi_median` only (no count, age or any GPS field). */
+        fun RssiPattern.medians(): Map<String, Double> =
+            sensors.associateTo(LinkedHashMap()) { it.sensor_id to it.rssi_median }
+
         /** Newest observation by elapsed time; on a tie the later one in the list (the window end). */
-        fun latest(observations: List<WindowObservation>): WindowObservation? {
-            var best: WindowObservation? = null
-            for (item in observations) if (best == null || item.elapsedNs >= best.elapsedNs) best = item
+        fun latest(observations: List<Observation>): Observation? {
+            var best: Observation? = null
+            for (item in observations) if (best == null || item.elapsed_ns >= best.elapsed_ns) best = item
             return best
         }
 

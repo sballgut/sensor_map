@@ -6,7 +6,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kr.ac.campusroute.positioning.BlePositionTracker
 import kr.ac.campusroute.positioning.BlePositionView
 import kr.ac.campusroute.positioning.PositionRecord
-import kr.ac.campusroute.positioning.WindowObservation
 
 /**
  * The single TeamBridge listener of the integrated app (docs/INTEGRATION.md 5: one shared adapter;
@@ -25,7 +24,7 @@ class BlePositioningBridge internal constructor(
 ) : TeamBridge.Listener {
 
     override fun onObservationWindow(observations: List<Observation>) {
-        val record = tracker.onWindow(observations.map { it.toWindow() }, clockNs()) ?: return
+        val record = tracker.onWindow(observations, clockNs()) ?: return
         bridge.submitPosition(record.toPositionEstimate())
     }
 
@@ -78,9 +77,6 @@ class BlePositioningBridge internal constructor(
             val engine = installed?.engine ?: return false
             return engine.running && engine.activeMode == "evaluation"
         }
-
-        internal fun Observation.toWindow() =
-            WindowObservation(session_id, mode, sensor_id, rssi, utc_ms, elapsed_ns)
 
         internal fun PositionRecord.toPositionEstimate() = TeamBridge.PositionEstimate().also {
             it.session_id = sessionId

@@ -1,5 +1,7 @@
 package kr.ac.campusroute.positioning
 
+import com.example.sensorae.Observation
+import com.example.sensorae.RssiPattern
 import com.example.sensorae.SensorIdentity
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
@@ -13,7 +15,9 @@ import java.io.File
 
 /**
  * Reads the SYNTHETIC shared fixture also read by tools/test_ble_positioning.py,
- * so the phone and PC implementations are checked against the same cases.
+ * so the phone and PC implementations are checked against the same cases. The phone's
+ * RSSI pattern is A's RssiPattern (android/, copied into this app at build time):
+ * pattern_cases check it against the same expected values the Python build_pattern meets.
  */
 class KnnFixtureTest {
     private val fixture: JsonObject =
@@ -33,10 +37,10 @@ class KnnFixtureTest {
         for (element in cases) {
             val case = element.asJsonObject
             val name = case["name"].asString
-            val pattern = RssiPattern(0L, case.getAsJsonArray("pattern").map {
+            val pattern = case.getAsJsonArray("pattern").associate {
                 val s = it.asJsonObject
-                PatternSensor(s["sensor_id"].asString, s["rssi_median"].asDouble, 1, 0L)
-            })
+                s["sensor_id"].asString to s["rssi_median"].asDouble
+            }
             val expected = case.getAsJsonObject("expected")
             val actual = estimateKnn(models.getValue(case["model"].asString), pattern, origin)
             if (expected["status"].asString == "no_model") {
@@ -76,18 +80,23 @@ class KnnFixtureTest {
         for (element in cases) {
             val case = element.asJsonObject
             val name = case["name"].asString
-            val readings = case.getAsJsonArray("observations").map {
+            val observations = case.getAsJsonArray("observations").map {
                 val o = it.asJsonObject
-                BleReading(o["sensor_id"].takeUnless { e -> e.isNull() }?.asString, o["rssi"].asInt, o["elapsed_ns"].asLong)
+                Observation().apply {
+                    sensor_id = o["sensor_id"].takeUnless { e -> e.isNull() }?.asString
+                    rssi = o["rssi"].asInt; elapsed_ns = o["elapsed_ns"].asLong
+                }
             }
-            val actual = buildRssiPattern(readings, case["end_ms"].asLong)
+            val actual = RssiPattern.from(observations, case["end_ms"].asLong)
             val expected = case.getAsJsonObject("expected")
-            assertEquals("$name window end", expected["window_end_ms"].asLong, actual.windowEndMs)
+            assertEquals("$name window end", expected["window_end_ms"].asLong, actual.window_end_ms)
+            // (sensor_id, rssi_median bits, count, age_ms): medians compared exactly, like Python.
             val want = expected.getAsJsonArray("sensors").map {
                 val s = it.asJsonObject
-                PatternSensor(s["sensor_id"].asString, s["rssi_median"].asDouble, s["count"].asInt, s["age_ms"].asLong)
+                listOf(s["sensor_id"].asString, s["rssi_median"].asDouble.toRawBits(), s["count"].asInt, s["age_ms"].asLong)
             }
-            assertEquals("$name sensors", want, actual.sensors)
+            val got = actual.sensors.map { listOf(it.sensor_id, it.rssi_median.toRawBits(), it.count, it.age_ms) }
+            assertEquals("$name sensors", want, got)
         }
     }
 

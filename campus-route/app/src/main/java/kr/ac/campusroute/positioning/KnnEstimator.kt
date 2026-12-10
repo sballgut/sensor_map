@@ -58,14 +58,14 @@ data class BleEstimate(
 
 /**
  * KNN rules of B_TASK.md 2.4, same as tools/ble_positioning.py `estimate`.
+ * [readings] is the RSSI pattern as canonical sensor ID -> `rssi_median` (sensors received in the
+ * window only; built from A's RssiPattern by the tracker). Sensor ID and RSSI are the only input.
  * Returns null ("model missing") when there is no model or it has no fingerprints.
  * An input sensor is received when it is in the pattern (whatever its value); a fingerprint value
  * equal to `missing_rssi` is unreceived.
  */
-fun estimateKnn(model: KnnModel?, pattern: RssiPattern, origin: GeoOrigin): BleEstimate? {
+fun estimateKnn(model: KnnModel?, readings: Map<String, Double>, origin: GeoOrigin): BleEstimate? {
     if (model == null || model.fingerprints.isEmpty()) return null
-    val readings = LinkedHashMap<String, Double>()
-    for (sensor in pattern.sensors) readings[sensor.sensorId] = sensor.rssiMedian
     val order = model.sensorOrder
     val received = BooleanArray(order.size) { order[it] in readings }
     val vector = DoubleArray(order.size) { if (received[it]) readings.getValue(order[it]) else model.missingRssi }

@@ -4,6 +4,8 @@ BLE 위치 추정기(폰), 비교 표시, 수신 구역 표시, PC 학습·평�
 
 > **실제 서버 자료로는 아직 돌리지 않았다.** 학습, 평가, 수신 구역은 모두 꾸민 자료로만 돌렸다. 그래서 아래 "실제 자료 결과" 절은 비어 있다. 관리자 토큰은 사용자가 직접 다루므로 `fetch`도 실제 서버에 붙여 보지 않았다.
 
+기준 브랜치는 `feature/app-main`이다. `work/b-positioning`은 그 끝(80e80aa)까지 포함하므로, B가 바꾼 것만 보려면 `git diff origin/feature/app-main...HEAD`를 쓴다.
+
 BLE 추정 위치는 길 안내, 경로 진행, 이동 기록에 쓰지 않는다. 쓰는 곳은 비교 표시, 오차 평가, 수신 구역 지도 세 군데뿐이다.
 
 ## 1. 만든 것
@@ -15,7 +17,7 @@ BLE 추정 위치는 길 안내, 경로 진행, 이동 기록에 쓰지 않는�
 | `tools/ble_coverage.py` | 수신 창 표본으로 25m 격자별 구역을 판정하고, `coverage`만 넣은 `map.json` 사본과 표를 낸다 |
 | `tools/make_b_bundle_fixture.py` | 앱 시험용 꾸민 묶음 파일(`b_bundle/*.synthetic.json`)을 다시 만든다 |
 | `tools/fixtures/knn_cases.synthetic.json` | 폰과 PC가 **같이** 읽는 시험 파일. 지시서 §2.4의 세 줄, 패턴 경우, 센서 ID 경우가 들어 있다 |
-| `campus-route/.../positioning/` | 폰 쪽 순수 Kotlin: `RssiPattern.kt`, `KnnModel.kt`, `KnnEstimator.kt`, `BundleModelLoader.kt`, `BlePositionTracker.kt` |
+| `campus-route/.../positioning/` | 폰 쪽 순수 Kotlin: `KnnModel.kt`, `KnnEstimator.kt`, `BundleModelLoader.kt`, `BlePositionTracker.kt`. RSSI 패턴은 A의 `RssiPattern.from`을 그대로 쓴다(§4) |
 | `campus-route/.../com/example/sensorae/BlePositioningBridge.kt` | 통합 앱의 **유일한** `TeamBridge.Listener` |
 | `campus-route/.../domain/model/Coverage.kt` | `CoverageZone`. `Campus.coverage`(기본값 빈 목록) |
 | `campus-route/.../ui/map/` | `BleMapLayers.kt`, `BleComparisonSource.kt`, `BleComparisonLayer.kt`, `CoverageLayer.kt` |
@@ -151,7 +153,7 @@ B는 묶음 폴더를 만드는 데까지만 한다. 발행은 관리자가 한�
 
 ## 4. 중앙값 규칙 (RSSI 패턴)
 
-A의 `android/.../RssiPattern.java`(aa548b5)와 같은 의미다. 폰(Kotlin `buildRssiPattern`), PC(`ble_positioning.build_pattern`), A의 Java가 같은 결과를 낸다.
+폰은 A의 `android/.../RssiPattern.java`(aa548b5)를 그대로 쓴다: `BlePositionTracker`가 같은 세션·모드의 관측 목록과 창 끝으로 `RssiPattern.from(list, end)`을 부르고, 센서 ID→`rssi_median`만 KNN에 넘긴다. B 쪽 Kotlin 패턴 함수는 없다. PC(`ble_positioning.build_pattern`)는 같은 규칙을 Python으로 따로 구현했고, 아래 공용 시험 파일로 A와 같은지 확인한다.
 
 | 항목 | 규칙 |
 |---|---|
@@ -165,9 +167,9 @@ A의 `android/.../RssiPattern.java`(aa548b5)와 같은 의미다. 폰(Kotlin `bu
 
 - 폰에서 창 끝(`end`)은 TeamBridge가 넘긴 목록에서 elapsed가 가장 큰 관측의 elapsed다. A_HANDOFF는 `SystemClock.elapsedRealtime()`을 쓰라고 하지만, 받은 목록 기준이면 재생해도 결과가 같다. 같은 관측 목록과 같은 끝 시각이면 두 방법의 결과는 같다.
 - PC 학습 도구는 창을 `[시작, 끝)`으로 나눈 뒤 같은 `build_pattern`을 부른다. 이웃한 창이 관측을 나눠 갖지 않는다.
-- 같음을 지키는 시험: `RssiPatternParityTest`(Kotlin)가 공용 파일의 `pattern_cases` 5경우마다 A의 `RssiPattern.from`을 기대값과, B의 `buildRssiPattern`을 Java 결과와 비교한다(중앙값은 비트까지). Python `test_pattern_cases`도 같은 파일을 읽는다.
-
-**A의 RssiPattern으로 바꿔 끼우려면**: `BlePositionTracker`에서 `buildRssiPattern(...)` 대신 받은 `Observation` 목록과 같은 `end`로 `RssiPattern.from(list, end)`을 부르고, 결과를 KNN 입력 형태로 옮긴다. `RssiPatternParityTest`가 통과하는 동안은 결과가 바뀌지 않는다. `patternAt(elapsedRealtime())`으로 바꾸면 창 끝이 달라지므로 tracker 시험(만료·세션 경계)을 다시 봐야 한다. 이번에는 바꾸지 않았다.
+- 같음을 지키는 시험: `KnnFixtureTest.patternCasesMatchFixture`(Kotlin)가 공용 파일의 `pattern_cases` 5경우마다 A의 `RssiPattern.from` 결과를 기대값과 비교하고(중앙값은 비트까지), Python `test_pattern_cases`가 같은 기대값으로 `build_pattern`을 검사한다. `BlePositionTrackerTest`는 짝수 중앙값과 창 양 끝이 걸린 관측으로 tracker 경유 결과를 확인한다.
+- A가 RssiPattern 규칙(창 경계, 중앙값 등)을 바꾸면 KnnFixtureTest의 pattern_cases가 실패한다. 그때는 공용 시험 파일 tools/fixtures/knn_cases.synthetic.json과 Python 도구 tools/ble_positioning.py도 같이 바꿔야 폰과 PC가 같은 결과를 낸다.
+- 창 끝을 `patternAt(elapsedRealtime())`처럼 현재 시각으로 바꾸면 결과가 달라지므로 tracker 시험(만료·세션 경계)을 다시 봐야 한다.
 
 ## 5. KNN과 폰 연결
 
@@ -255,7 +257,7 @@ A의 `android/.../RssiPattern.java`(aa548b5)와 같은 의미다. 폰(Kotlin `bu
 | 지시서 | 정한 것 | 이유 |
 |---|---|---|
 | §2.2 `rssi_median`은 "정수" | 실수 그대로(-65.5 등) | 짝수 개일 때 BLE 경로 확인과 같은 산술평균을 쓰면 정수가 아니고, A의 `RssiPattern`도 실수로 넘긴다(사용자 결정) |
-| §2.2 패턴 함수가 없으면 B 쪽에 만든다 | B의 Kotlin 패턴을 유지하고 A의 Java와 같음을 시험으로 고정 | A의 `RssiPattern.java`는 작업 중에 합류했고(1eab6fc), 바꿔 끼우는 대신 `RssiPatternParityTest`로 결과가 같음을 지킨다(사용자 결정, 바꾸는 법은 §4) |
+| §2.2 "기준 브랜치에 이미 있으면 그것을 쓴다" | 폰은 A의 `RssiPattern.from`을 쓰고 B의 Kotlin 패턴 함수는 없앴다. 창 끝은 받은 목록의 최신 관측 시각 | 처음에는 B 쪽에 만들었으나, A의 `RssiPattern.java`가 기준 브랜치 `feature/app-main`에 있어 지시서대로 바꿨다(사용자 결정). PC는 Python 구현을 두고 공용 시험 파일로 A와 맞춘다 |
 | §2.3 "서버와 앱이 `type`/`k` 검사" | 우리 출력이 앱 검사까지 통과하게 하고, 발행 전 PC 검사(§2.4)를 더했다 | 서버 `validate_release_assets`는 `type`/`k`를 보지 않는다 |
 | §2.4 "수신한 센서" | 패턴에 있고 `sensor_order`에도 있는 센서만 센다 | `sensor_order` 밖 센서는 모델과 비교할 수 없으므로 세지 않고, 무시한 수를 보고서에 적는다(사용자 결정, 처음 계획 승인 때) |
 | §2.4 미수신 판정 | 입력 쪽은 패턴에 있으면 값과 관계없이 수신(-105로 받아도 수신). 지문 쪽은 값이 `missing_rssi`와 **같으면** 미수신 | 지문에는 "미수신" 표시가 따로 없어 대입값으로만 구별된다(사용자 결정) |
@@ -283,7 +285,7 @@ A의 `android/.../RssiPattern.java`(aa548b5)와 같은 의미다. 폰(Kotlin `bu
 | | `test_ble_train.py` | 세션 분할(누출 없음), 정답 조건(출처·20m·3초·provider 없음)과 경계값(관측 3000ms·수신 창 2000ms·정확도 20m는 쓰고 1ms 또는 20m보다 조금이라도 크면 뺌), 관측·수신 창 같은 모드 규칙과 서버 검사와의 일치, 멈춘 창, 분모, `fetch`의 토큰(환경 변수만)·건수 대조·리다이렉트 차단(로컬 HTTP 서버 두 개로 301/302/303/307/308을 다른 서버와 같은 서버로 보내 보고, 따라가지 않고 `HTTP 코드`로 멈추며 두 번째 요청이 없어 토큰이 다시 실리지 않음을 확인), `validate_release_assets` 통과, `train`이 네트워크 없이 돎(소켓 연결·이름 조회를 막고 시도 0건 확인, 막기가 실제 `fetch` 경로를 잡는지도 확인) |
 | | `test_ble_coverage.py` | 네 구역 고정 자료, 80% 경계, 멈춘 창 제외, GPS 조건 경계값(20m·2000ms), 경계 밖, 직사각형 묶기, 출력이 coverage 말고 원본과 같음, `validate_release_assets` 통과, 소켓을 막은 채 실행 |
 | | `test_b_bundle_fixture.py` | 앱 시험용 꾸민 묶음이 지금 도구 출력과 같은지 |
-| `campus-route` | `KnnFixtureTest`, `RssiPatternParityTest` | 같은 공용 시험 파일, A의 Java와 비교 |
+| `campus-route` | `KnnFixtureTest` | 같은 공용 시험 파일. KNN 경우는 B의 추정기, 패턴 경우는 A의 `RssiPattern.from`으로 검사 |
 | | `BundleModelLoaderTest`, `BlePositionTrackerTest`, `BlePositioningBridgeTest`, `BleIsolationTest` | 모델 없음, 모드·세션·만료, 실제 TeamBridge 경유, 안내와 분리 |
 | | `BBundleFixtureTest` | 도구로 만든 꾸민 `model`·`map`이 실제 `checkBundle`/`loadBundle`을 통과하고 `Campus.coverage`가 맞는지 |
 | | `BleComparisonReadoutTest`, `CoverageLayerTest` | 거리 표시 조건, 구역 판정 |
@@ -324,7 +326,7 @@ A의 `android/.../RssiPattern.java`(aa548b5)와 같은 의미다. 폰(Kotlin `bu
   - `campus-route/docs/D2_INTEGRATION.md:39`: 지도 위치가 "B의 BLE 융합 결과가 아니다"라며 융합을 나중 일로 둔다.
 - `docs/INTEGRATION.md:87`: "TeamBridge 내부 동기화 구간에서 콜백을 호출한다"고 적었다. 실제 코드(`TeamBridge.accept`)는 모니터 밖에서 호출한다.
 - `docs/INTEGRATION.md:68`: 위치 라벨을 30초·100m로 쓴다. B 학습·평가는 지시서대로 `gps`·20m·3초(수신 창은 2초)로 더 엄격하게 거른다.
-- `docs/A_HANDOFF.md:3`: B가 `patternAt(SystemClock.elapsedRealtime())`을 쓴다고 적었다. B는 받은 목록에서 계산한다(§4).
+- `docs/A_HANDOFF.md:3`: B가 `patternAt(SystemClock.elapsedRealtime())`을 쓴다고 적었다. B는 받은 목록과 그 최신 관측 시각으로 `RssiPattern.from`을 부른다(§4).
 - 팀 데이터 계약 문서에 `gps_provider`가 없다(코드에는 있다). 옛 자료는 provider가 없어 정답에서 빠진다(지시서와 같다).
 - 지시서 §2.3은 서버도 `type`/`k`를 검사한다고 했지만 `server/api.py` `validate_release_assets`는 하지 않는다. server/README.md("B/C 파일 내부 스키마의 의미적 호환성 검사는 팀이 추가")와는 맞는다.
 

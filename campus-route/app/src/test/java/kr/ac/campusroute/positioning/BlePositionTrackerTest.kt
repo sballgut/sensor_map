@@ -52,10 +52,12 @@ class BlePositionTrackerTest {
 
     @Test fun recordFieldsComeFromNewestObservationOfWindow() {
         installed()
-        val older = WindowObservation("s1", "collection", "sensor 01", -64, 1_000L, 40_000_000_000L)
-        val tieFirst = WindowObservation("s1", "collection", "sensor 07", -85, 2_000L, 45_000_000_000L)
-        val tieLast = WindowObservation("s1", "collection", "sensor 07", -85, 3_000L, 45_000_000_000L)
-        val record = tracker().onWindow(listOf(older, tieLast.copy(utcMs = 2_500L), tieFirst, tieLast), now)!!
+        fun obs(sensor: String, rssi: Int, utcMs: Long, elapsedNs: Long) =
+            BleTestSupport.observation("s1", "collection", sensor, rssi, utcMs, elapsedNs)
+        val older = obs("sensor 01", -64, 1_000L, 40_000_000_000L)
+        val tieFirst = obs("sensor 07", -85, 2_000L, 45_000_000_000L)
+        val tieLast = obs("sensor 07", -85, 3_000L, 45_000_000_000L)
+        val record = tracker().onWindow(listOf(older, obs("sensor 07", -85, 2_500L, 45_000_000_000L), tieFirst, tieLast), now)!!
         assertEquals("s1", record.sessionId)
         assertEquals(3_000L, record.utcMs)
         assertEquals(45_000_000_000L, record.elapsedNs)
@@ -120,13 +122,37 @@ class BlePositionTrackerTest {
 
     @Test fun observationsOfOtherSessionsAreIgnored() {
         installed()
-        val stray = WindowObservation("old", "evaluation", "sensor 02", -76, 0L, 49_000_000_000L)
+        val stray = BleTestSupport.observation("old", "evaluation", "sensor 02", -76, 0L, 49_000_000_000L)
         val record = tracker().onWindow(listOf(stray) + BleTestSupport.observations(row1, sessionId = "s1"), now)!!
         val expected = row1.getAsJsonObject("expected")
         // Counting the stray sensor 02 reading would move the estimate away from spec row 1.
         val offset = haversineM(expected["latitude"].asDouble, expected["longitude"].asDouble, record.latitude!!, record.longitude!!)
         assertTrue("position off by $offset m", offset <= 0.5)
         assertEquals("s1", record.sessionId)
+    }
+
+    @Test fun patternComesFromAsRssiPatternWithTheNewestObservationAsWindowEnd() {
+        installed()
+        // Spec row 1 (sensor 01 -64, sensor 07 -85) as medians of real windows: an even count
+        // (-60, -68 -> -64), a packet exactly 10 s before the newest one (inside), and one 1 ms
+        // earlier (outside, would pull the median away). GPS fields are set and must not matter.
+        val end = 60_000_000_000L
+        fun obs(sensor: String, rssi: Int, elapsedNs: Long) =
+            BleTestSupport.observation("s1", "evaluation", sensor, rssi, 1_000L, elapsedNs).apply {
+                gps_lat = 0.0; gps_lon = 0.0; gps_accuracy = 1.0; gps_age_ms = 0L; gps_provider = "gps"
+            }
+        val window = listOf(
+            obs("sensor 01", -60, end - 3_000_000_000L),
+            obs("sensor 01", -68, end - 10_000_000_000L),
+            obs("sensor 01", -20, end - 10_001_000_000L),
+            obs("sensor 07", -85, end),
+        )
+        val record = tracker().onWindow(window, now)!!
+        val expected = row1.getAsJsonObject("expected")
+        val offset = haversineM(expected["latitude"].asDouble, expected["longitude"].asDouble, record.latitude!!, record.longitude!!)
+        assertTrue("position off by $offset m", offset <= 0.5)
+        assertEquals(expected["uncertainty_m"].asDouble, record.uncertaintyM!!, 0.1)
+        assertEquals("valid", record.status)
     }
 
     @Test fun modelIsReloadedOnlyWhenInstalledVersionChanges() {
