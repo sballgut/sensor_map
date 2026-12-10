@@ -36,6 +36,11 @@ import kr.ac.campusroute.ui.*
 import kr.ac.campusroute.location.*
 import kotlin.math.*
 
+internal fun installationPoint(latitude: Double, longitude: Double, originLat: Double, originLon: Double, boundary: List<Point>): Point? {
+    val point = projectWgs84(latitude, longitude, originLat, originLon)
+    return point.takeIf { containsPoint(it, boundary) }
+}
+
 @Composable
 fun CampusMapPanel(
     campus: Campus, route: Route?, selectedDestinationId: String?,
@@ -44,9 +49,28 @@ fun CampusMapPanel(
     onRequestLocation: () -> Unit, onOpenLocationSettings: () -> Unit,
     permissionDenied: Boolean = false, headingDegrees: Double? = null, initiallyFollowing: Boolean = true,
     initially3d: Boolean = false, on3dChanged: (Boolean) -> Unit = {},
-    bottomOverlayInset: androidx.compose.ui.unit.Dp = 0.dp, showControls: Boolean = true
+    bottomOverlayInset: androidx.compose.ui.unit.Dp = 0.dp, showControls: Boolean = true, showSensors: Boolean = false
 ) {
     var show3d by remember { mutableStateOf(initially3d) }
+    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    var loadingSensors by remember { mutableStateOf(false) }
+    var sensors by remember(campus) { mutableStateOf(emptyList<Pair<String, Point>>()) }
+    LaunchedEffect(showSensors, show3d, campus) {
+        if (!showSensors || show3d) return@LaunchedEffect
+        val api = com.example.sensorae.PublicApi(context)
+        loadingSensors = true
+        fun markers(rows: List<com.example.sensorae.PublicApi.SensorSnapshot>) = rows.mapNotNull { row ->
+            val lat = row.latitude ?: return@mapNotNull null
+            val lon = row.longitude ?: return@mapNotNull null
+            installationPoint(lat, lon, campus.originLatitude, campus.originLongitude, campus.boundary)?.let { row.sensor_id to it }
+        }
+        sensors = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { markers(api.cachedMap()) }
+        val updated = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            try { markers(api.refreshMap()) } catch (_: java.io.IOException) { null }
+        }
+        if (updated != null) sensors = updated
+        loadingSensors = false
+    }
     val previewPoints=if(!initiallyFollowing) route?.nodes?.map { it.position }.orEmpty() else emptyList()
     val initialCenter=if(previewPoints.isEmpty()) campus.center else Point((previewPoints.minOf { it.x }+previewPoints.maxOf { it.x })/2,(previewPoints.minOf { it.y }+previewPoints.maxOf { it.y })/2)
     val initialZoom=if(previewPoints.isEmpty()) { if(initiallyFollowing && location.canFollow) 6f else 1f } else min(campus.mapWidth/(previewPoints.maxOf { it.x }-previewPoints.minOf { it.x }+150),campus.mapHeight/(previewPoints.maxOf { it.y }-previewPoints.minOf { it.y }+150)).toFloat().coerceIn(.5f,8f)
@@ -56,7 +80,6 @@ fun CampusMapPanel(
     var following by remember { mutableStateOf(initiallyFollowing) }
     val fix=location.fix
     val current=fix?.let { projectWgs84(it.latitude,it.longitude,campus.originLatitude,campus.originLongitude) }
-    val outside=current?.let { !containsPoint(it,campus.boundary) } == true
     LaunchedEffect(current,location.canFollow,following) {
         if (following && location.canFollow && current != null) { center=current; pan=Offset.Zero }
     }
@@ -86,7 +109,7 @@ fun CampusMapPanel(
     BoxWithConstraints(modifier.clipToBounds()) {
         val statusLimit=maxHeight*.38f
         if (show3d) CampusOverview(campus,route,current,selectedDestinationId,center,zoom,pan,transform,fix?.accuracyMetres,location.canFollow,headingDegrees)
-        else CampusMap(campus,route,current,fix?.accuracyMetres,location.canFollow,selectedDestinationId,center,zoom,pan,transform,onDestinationSelected,headingDegrees)
+        else CampusMap(campus,route,current,fix?.accuracyMetres,location.canFollow,selectedDestinationId,center,zoom,pan,transform,onDestinationSelected,headingDegrees, if(showSensors) sensors else emptyList())
         if(showControls) Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().horizontalScroll(rememberScrollState()).padding(6.dp), horizontalArrangement=Arrangement.spacedBy(4.dp)) {
             MapControl(if(show3d) "2D" else "3D", "2D/3D 전환") { show3d=!show3d; on3dChanged(show3d); pan=Offset.Zero }
             MapControl("내 위치", "내 위치 또는 위치 설정") {
@@ -104,7 +127,7 @@ fun CampusMapPanel(
             } else if(location.condition==LocationCondition.DISABLED) {
                 FilledTonalButton(onClick=onOpenLocationSettings) { Text("기기 위치 켜기") }
             }
-            if(outside) Text("개신캠퍼스 밖",style=MaterialTheme.typography.labelSmall)
+            if (showSensors && !show3d && sensors.isEmpty()) Text(if(loadingSensors) "센서 목록 확인 중" else "센서 목록 없음")
             MapAttribution()
         }
     }
@@ -137,7 +160,7 @@ fun locationMessage(state: MapLocationState, denied: Boolean = false): String {
 }
 
 @Composable
-private fun CampusMap(campus: Campus, route: Route?, current: Point?, accuracy: Double?, reliable: Boolean, selected: String?, center: Point, zoom: Float, pan: Offset, onTransform: (Offset, Float) -> Unit, onSelect: (String) -> Unit, headingDegrees: Double?) {
+private fun CampusMap(campus: Campus, route: Route?, current: Point?, accuracy: Double?, reliable: Boolean, selected: String?, center: Point, zoom: Float, pan: Offset, onTransform: (Offset, Float) -> Unit, onSelect: (String) -> Unit, headingDegrees: Double?, sensors: List<Pair<String, Point>>) {
     Canvas(Modifier.fillMaxSize().clipToBounds()
         .pointerInput(Unit) { detectTransformGestures { _, move, scale, _ -> onTransform(move, scale) } }
         .pointerInput(zoom, pan, center, campus) {
@@ -200,6 +223,11 @@ private fun CampusMap(campus: Campus, route: Route?, current: Point?, accuracy: 
             drawCircle(green, 6.dp.toPx(), end)
             drawCircle(Color.White, 7.dp.toPx(), end, style = Stroke(2.dp.toPx()))
         }
+        sensors.forEach { (id, position) ->
+            val c = point(position)
+            drawCircle(Color.DarkGray, 4.dp.toPx(), c)
+            drawContext.canvas.nativeCanvas.drawText(id.takeLast(2), c.x + 6.dp.toPx(), c.y, paint)
+        }
         current?.let { position ->
             val marker = point(position)
             val color = if (reliable) Color(0xFF2166F3) else Color(0xFF777777)
@@ -240,7 +268,7 @@ fun MapAttribution() {
         preferences.registerOnSharedPreferenceChangeListener(listener)
         onDispose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-    Surface(color = Color.White.copy(alpha = 0.92f)) {
+    Surface(color = Color.Transparent) {
         Row(verticalAlignment=Alignment.CenterVertically) {
             if(expanded) {
                 Text("© OpenStreetMap contributors · ODbL",

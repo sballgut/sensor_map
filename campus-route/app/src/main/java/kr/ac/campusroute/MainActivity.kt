@@ -9,6 +9,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import kr.ac.campusroute.ui.shared.SharedRoutesScreen
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
@@ -42,7 +46,7 @@ class MainActivity : ComponentActivity() {
             var paletteId by rememberSaveable { mutableStateOf(appearance.getString("palette", "mint") ?: "mint") }
             val palette = CampusPalette.entries.firstOrNull { it.id == paletteId } ?: CampusPalette.MINT
             var choosingPalette by rememberSaveable { mutableStateOf(false) }
-            var createExpanded by rememberSaveable { mutableStateOf(appearance.getBoolean("createRouteExpanded",false)) }
+            var showSensors by rememberSaveable { mutableStateOf(false) }
             MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF2166F3), background = palette.background, surface = Color.White, secondaryContainer = palette.selected, onSecondaryContainer = Color(0xFF303030), surfaceVariant = palette.background, onSurfaceVariant = Color(0xFF555555))) {
                 val app = application as CampusApplication
                 var release by remember { mutableStateOf(app.releases.activeDirectory()) }
@@ -97,7 +101,7 @@ class MainActivity : ComponentActivity() {
                             HorizontalDivider(Modifier.padding(horizontal=12.dp))
                             BleRoutePanel(model,state)
                         }
-                        else if (state.departureDialog) kr.ac.campusroute.ui.map.RoutePreviewScreen(model,state,displayLocation)
+                        else if (state.departureDialog) kr.ac.campusroute.ui.map.RoutePreviewScreen(model,state,displayLocation,showSensors)
                         else if (searching) DestinationSearchScreen(model, onBack={ searching=false;creatingRoute=false }, onSelected={
                             searching=false
                             model.select(it)
@@ -105,32 +109,56 @@ class MainActivity : ComponentActivity() {
                         })
                         else Column(Modifier.fillMaxSize()) {
                             Box(Modifier.weight(1f).fillMaxWidth()) {
-                                if(tab==0) HomeScreen(model,state,displayLocation,onSearch={ searching=true },onAppearance={ choosingPalette=true })
+                                if(tab==0) HomeScreen(model,state,displayLocation,showSensors=showSensors,onSearch={ searching=true },onAppearance={ choosingPalette=true })
                                 else SharedRoutesScreen(model,state,displayLocation)
                             }
-                            if (tab == 0) TextButton(onClick = {
-                                lab.launch(android.content.Intent(this@MainActivity, com.example.sensorae.MainActivity::class.java)
-                                    .putExtra("show_collection", true).putExtra("campus_home", true))
-                            }) { Text("센서 수집 · 지도 업데이트") }
                             CampusBottomTabs(tab) { tab=it; model.clearMessage() }
                         }
                         if(!myRecords && !searching && !state.navigating && (tab==0 || state.departureDialog)) {
-                            Row(modifier=Modifier.align(Alignment.TopEnd).padding(end=12.dp,top=if(state.departureDialog) 92.dp else 140.dp),
-                                verticalAlignment=Alignment.CenterVertically) {
-                                if(createExpanded) FilledTonalButton(onClick={createDialog=true}) {
-                                    Text("＋ 공유 경로 만들기")
+                            var expanded by remember { mutableStateOf(false) }
+                            fun openLab(update: Boolean) {
+                                expanded = false
+                                lab.launch(android.content.Intent(this@MainActivity, com.example.sensorae.MainActivity::class.java)
+                                    .putExtra("show_collection", true).putExtra("campus_home", true)
+                                    .putExtra("map_update", update))
+                            }
+                            BackHandler(expanded) { expanded=false }
+                            Column(
+                                Modifier.align(Alignment.TopEnd).padding(end=12.dp,top=if(state.departureDialog) 92.dp else 140.dp),
+                                horizontalAlignment=Alignment.End
+                            ) {
+                                Surface(onClick={ expanded=!expanded }, shape=RoundedCornerShape(16.dp), shadowElevation=3.dp,
+                                    color=palette.selected,
+                                    modifier=Modifier.size(48.dp).semantics { contentDescription=if(expanded) "지도 작업 메뉴 닫기" else "지도 작업 메뉴 열기" }) {
+                                    Box(contentAlignment=Alignment.Center) { Text(if(expanded) "×" else "＋",style=MaterialTheme.typography.headlineSmall) }
                                 }
-                                FilledTonalIconButton(onClick={
-                                    createExpanded=!createExpanded
-                                    appearance.edit().putBoolean("createRouteExpanded",createExpanded).apply()
-                                },modifier=Modifier.semantics { contentDescription=if(createExpanded) "공유 경로 만들기 접기" else "공유 경로 만들기 펼치기" }) {
-                                    Text(if(createExpanded) "›" else "＋")
+                                if(expanded) Surface(modifier=Modifier.padding(top=8.dp).width(176.dp),
+                                    shape=RoundedCornerShape(18.dp),shadowElevation=7.dp,
+                                    border=BorderStroke(1.dp,palette.selected),color=MaterialTheme.colorScheme.surface) {
+                                    Column(Modifier.verticalScroll(rememberScrollState()).padding(7.dp)) {
+                                        Text("지도 도구",Modifier.padding(start=10.dp,top=6.dp,bottom=7.dp),style=MaterialTheme.typography.labelSmall)
+                                        MapAction("↱","공유 경로 만들기",palette.background) { expanded=false;createDialog=true }
+                                        MapAction(if(showSensors) "⊘" else "◎",if(showSensors) "센서 표시 끄기" else "센서 표시") { expanded=false;showSensors=!showSensors }
+                                        MapAction("∿","센서 수집") { openLab(false) }
+                                        MapAction("↻","지도 업데이트") { openLab(true) }
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MapAction(icon: String, label: String, background: Color=Color.Transparent, onClick: () -> Unit) {
+    Surface(onClick=onClick, shape=RoundedCornerShape(10.dp),color=background) {
+        Row(Modifier.fillMaxWidth().heightIn(min=48.dp).padding(horizontal=10.dp),
+            horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
+            Text(icon,Modifier.width(20.dp),style=MaterialTheme.typography.titleLarge)
+            Text(label,style=MaterialTheme.typography.labelLarge)
         }
     }
 }
