@@ -1,0 +1,194 @@
+{
+  "_comment": "SYNTHETIC test data, made up by hand for B positioning tests. Not real collected data; contains no real session, device or token values. Read by tools/test_ble_positioning.py and the phone unit tests (same file). knn_cases: neighbors are 0-based fingerprint indices; distances_db null means no compared sensor; status no_model means no estimate is made (no PositionEstimate). Spec rows come from B_TASK.md section 2.4.",
+  "origin": {"latitude": 36.6285, "longitude": 127.4565},
+  "tolerance": {"position_m": 0.5, "uncertainty_m": 0.1, "distance_db": 0.005},
+  "models": {
+    "spec_example": {
+      "model_version": "synthetic-spec-example",
+      "type": "knn",
+      "k": 3,
+      "window_s": 10,
+      "missing_rssi": -105,
+      "max_distance_db": 12,
+      "sensor_order": ["sensor 01", "sensor 02", "sensor 07"],
+      "fingerprints": [
+        {"lat": 36.62901, "lon": 127.45602, "rssi": [-62, -105, -88]},
+        {"lat": 36.6291, "lon": 127.4562, "rssi": [-70, -105, -80]},
+        {"lat": 36.62925, "lon": 127.4564, "rssi": [-80, -90, -72]},
+        {"lat": 36.6299, "lon": 127.457, "rssi": [-105, -75, -105]}
+      ]
+    },
+    "tie": {
+      "model_version": "synthetic-tie",
+      "type": "knn",
+      "k": 1,
+      "window_s": 10,
+      "missing_rssi": -105,
+      "max_distance_db": 12,
+      "sensor_order": ["sensor 01", "sensor 02"],
+      "fingerprints": [
+        {"lat": 36.629, "lon": 127.456, "rssi": [-70, -70]},
+        {"lat": 36.6295, "lon": 127.457, "rssi": [-60, -60]}
+      ]
+    },
+    "boundary": {
+      "model_version": "synthetic-boundary",
+      "type": "knn",
+      "k": 3,
+      "window_s": 10,
+      "missing_rssi": -105,
+      "max_distance_db": 12,
+      "sensor_order": ["sensor 01", "sensor 02"],
+      "fingerprints": [
+        {"lat": 36.629, "lon": 127.456, "rssi": [-60, -70]},
+        {"lat": 36.6291, "lon": 127.456, "rssi": [-72, -82]},
+        {"lat": 36.6292, "lon": 127.456, "rssi": [-73, -83]}
+      ]
+    },
+    "wide": {
+      "model_version": "synthetic-wide",
+      "type": "knn",
+      "k": 2,
+      "window_s": 10,
+      "missing_rssi": -105,
+      "max_distance_db": 12,
+      "sensor_order": ["sensor 01", "sensor 02"],
+      "fingerprints": [
+        {"lat": 36.629, "lon": 127.456, "rssi": [-60, -70]},
+        {"lat": 36.63, "lon": 127.456, "rssi": [-60, -70]}
+      ]
+    },
+    "empty": {
+      "model_version": "synthetic-empty",
+      "type": "knn",
+      "k": 3,
+      "window_s": 10,
+      "missing_rssi": -105,
+      "max_distance_db": 12,
+      "sensor_order": ["sensor 01", "sensor 02", "sensor 07"],
+      "fingerprints": []
+    }
+  },
+  "knn_cases": [
+    {
+      "name": "spec row 1: two received sensors, neighbors 1 and 2",
+      "model": "spec_example",
+      "pattern": [{"sensor_id": "sensor 01", "rssi_median": -64}, {"sensor_id": "sensor 07", "rssi_median": -85}],
+      "expected": {"status": "valid", "latitude": 36.6290417, "longitude": 127.4560834, "uncertainty_m": 12.3,
+                   "neighbors": [0, 1], "distances_db": [2.55, 5.52, 14.72, 31.52], "received_count": 2, "ignored_sensor_count": 0}
+    },
+    {
+      "name": "spec row 2: one received sensor is uncertain",
+      "model": "spec_example",
+      "pattern": [{"sensor_id": "sensor 02", "rssi_median": -76}],
+      "expected": {"status": "uncertain", "latitude": 36.6299, "longitude": 127.457, "uncertainty_m": 10.0,
+                   "neighbors": [3], "distances_db": [31.51, 29.95, 25.23, 1.0], "received_count": 1, "ignored_sensor_count": 0}
+    },
+    {
+      "name": "spec row 3: no fingerprint within max_distance_db",
+      "model": "spec_example",
+      "pattern": [{"sensor_id": "sensor 01", "rssi_median": -40}, {"sensor_id": "sensor 07", "rssi_median": -40}],
+      "expected": {"status": "unknown", "latitude": null, "longitude": null, "uncertainty_m": null,
+                   "neighbors": [], "distances_db": [37.34, 35.36, 30.82, 55.83], "received_count": 2, "ignored_sensor_count": 0}
+    },
+    {
+      "name": "input received at -105 counts as received (presence, not value); fingerprint -105 is unreceived",
+      "model": "spec_example",
+      "pattern": [{"sensor_id": "sensor 01", "rssi_median": -64}, {"sensor_id": "sensor 02", "rssi_median": -105}, {"sensor_id": "sensor 07", "rssi_median": -85}],
+      "expected": {"status": "valid", "latitude": 36.6290423, "longitude": 127.4560846, "uncertainty_m": 12.14,
+                   "neighbors": [0, 1], "distances_db": [2.08, 4.51, 14.72, 31.52], "received_count": 3, "ignored_sensor_count": 0}
+    },
+    {
+      "name": "equal distances: earlier fingerprint wins",
+      "model": "tie",
+      "pattern": [{"sensor_id": "sensor 01", "rssi_median": -65}, {"sensor_id": "sensor 02", "rssi_median": -65}],
+      "expected": {"status": "valid", "latitude": 36.629, "longitude": 127.456, "uncertainty_m": 10.0,
+                   "neighbors": [0], "distances_db": [5.0, 5.0], "received_count": 2, "ignored_sensor_count": 0}
+    },
+    {
+      "name": "distance exactly max_distance_db is a neighbor",
+      "model": "boundary",
+      "pattern": [{"sensor_id": "sensor 01", "rssi_median": -60}, {"sensor_id": "sensor 02", "rssi_median": -70}],
+      "expected": {"status": "valid", "latitude": 36.6290071, "longitude": 127.456, "uncertainty_m": 10.33,
+                   "neighbors": [0, 1], "distances_db": [0.0, 12.0, 13.0], "received_count": 2, "ignored_sensor_count": 0}
+    },
+    {
+      "name": "two received sensors but range over 50 m is uncertain",
+      "model": "wide",
+      "pattern": [{"sensor_id": "sensor 01", "rssi_median": -60}, {"sensor_id": "sensor 02", "rssi_median": -70}],
+      "expected": {"status": "uncertain", "latitude": 36.6295, "longitude": 127.456, "uncertainty_m": 55.6,
+                   "neighbors": [0, 1], "distances_db": [0.0, 0.0], "received_count": 2, "ignored_sensor_count": 0}
+    },
+    {
+      "name": "only sensors outside sensor_order: ignored, unknown",
+      "model": "spec_example",
+      "pattern": [{"sensor_id": "sensor 05", "rssi_median": -60}],
+      "expected": {"status": "unknown", "latitude": null, "longitude": null, "uncertainty_m": null,
+                   "neighbors": [], "distances_db": null, "received_count": 0, "ignored_sensor_count": 1}
+    },
+    {
+      "name": "model with zero fingerprints: no estimate",
+      "model": "empty",
+      "pattern": [{"sensor_id": "sensor 01", "rssi_median": -64}, {"sensor_id": "sensor 07", "rssi_median": -85}],
+      "expected": {"status": "no_model"}
+    }
+  ],
+  "pattern_cases": [
+    {
+      "name": "inclusive window ends, even/odd median, aliases, truncating ns->ms",
+      "end_ms": 100000,
+      "observations": [
+        {"sensor_id": "sensor 01", "rssi": -60, "elapsed_ns": 95000000000},
+        {"sensor_id": "sensor 01", "rssi": -71, "elapsed_ns": 99000000000},
+        {"sensor_id": "Sensor#2", "rssi": -80, "elapsed_ns": 90000000000},
+        {"sensor_id": "sensor 02", "rssi": -70, "elapsed_ns": 100000000000},
+        {"sensor_id": "sensor 02", "rssi": -75, "elapsed_ns": 96000000000},
+        {"sensor_id": "sensor 03", "rssi": -50, "elapsed_ns": 89999000000},
+        {"sensor_id": "sensor 03", "rssi": -55, "elapsed_ns": 100001000000},
+        {"sensor_id": "sensor 04", "rssi": -52, "elapsed_ns": 89999999999},
+        {"sensor_id": "sensor 05", "rssi": -90, "elapsed_ns": 90000000001},
+        {"sensor_id": "opensrc1", "rssi": -66, "elapsed_ns": 97000000000},
+        {"sensor_id": "sensor 07", "rssi": -68, "elapsed_ns": 98000000000},
+        {"sensor_id": "beacon 9", "rssi": -40, "elapsed_ns": 99000000000},
+        {"sensor_id": "sensor 35", "rssi": -40, "elapsed_ns": 99000000000}
+      ],
+      "expected": {
+        "window_end_ms": 100000,
+        "sensors": [
+          {"sensor_id": "sensor 01", "rssi_median": -65.5, "count": 2, "age_ms": 1000},
+          {"sensor_id": "sensor 02", "rssi_median": -75.0, "count": 3, "age_ms": 0},
+          {"sensor_id": "sensor 05", "rssi_median": -90.0, "count": 1, "age_ms": 10000},
+          {"sensor_id": "sensor 07", "rssi_median": -67.0, "count": 2, "age_ms": 2000}
+        ]
+      }
+    },
+    {
+      "name": "no observations: empty pattern",
+      "end_ms": 5000,
+      "observations": [],
+      "expected": {"window_end_ms": 5000, "sensors": []}
+    }
+  ],
+  "sensor_id_cases": [
+    {"input": "sensor 07", "expected": "sensor 07"},
+    {"input": "sensor7", "expected": "sensor 07"},
+    {"input": " Sensor#7 ", "expected": "sensor 07"},
+    {"input": "SENSOR 34", "expected": "sensor 34"},
+    {"input": "sensor\t07", "expected": "sensor 07"},
+    {"input": "sensor 00", "expected": null},
+    {"input": "sensor 35", "expected": null},
+    {"input": "sensor 007", "expected": null},
+    {"input": "opensrc1", "expected": "sensor 07"},
+    {"input": "opensrc2", "expected": "sensor 15"},
+    {"input": "OpenSrc3", "expected": "sensor 31"},
+    {"input": "opensrc4", "expected": "sensor 32"},
+    {"input": "opensrc5", "expected": "sensor 33"},
+    {"input": "opensrc6", "expected": null},
+    {"input": "", "expected": null},
+    {"input": null, "expected": null},
+    {"input": "sensor ０７", "expected": null, "note": "fullwidth digits: Java \\d is ASCII"},
+    {"input": "ſensor 07", "expected": null, "note": "long s: Java CASE_INSENSITIVE is ASCII without UNICODE_CASE"},
+    {"input": "sensor 07", "expected": null, "note": "no-break space: Java \\s is ASCII"},
+    {"input": "\u0001sensor 07", "expected": "sensor 07", "note": "Java trim() strips every char <= U+0020"}
+  ]
+}
