@@ -1,5 +1,5 @@
 {
-  "_comment": "SYNTHETIC test data, made up by hand for B positioning tests. Not real collected data; contains no real session, device or token values. Read by tools/test_ble_positioning.py and the phone unit tests (same file). knn_cases: neighbors are 0-based fingerprint indices; distances_db null means no compared sensor; status no_model means no estimate is made (no PositionEstimate). Spec rows come from B_TASK.md section 2.4.",
+  "_comment": "SYNTHETIC test data, made up by hand for B positioning tests. Not real collected data; contains no real session, device or token values. Read by tools/test_ble_positioning.py and the phone unit tests (same file); pattern_cases are also run through A's android RssiPattern.java by RssiPatternParityTest. knn_cases: neighbors are 0-based fingerprint indices; distances_db null means no compared sensor; status no_model means no estimate is made (no PositionEstimate). Spec rows come from B_TASK.md section 2.4.",
   "origin": {"latitude": 36.6285, "longitude": 127.4565},
   "tolerance": {"position_m": 0.5, "uncertainty_m": 0.1, "distance_db": 0.005},
   "models": {
@@ -167,6 +167,63 @@
       "end_ms": 5000,
       "observations": [],
       "expected": {"window_end_ms": 5000, "sensors": []}
+    },
+    {
+      "name": "observation exactly at the window end is included (age 0), also with sub-ms ns past the end ms",
+      "end_ms": 50000,
+      "observations": [
+        {"sensor_id": "sensor 01", "rssi": -70, "elapsed_ns": 50000000000},
+        {"sensor_id": "sensor 01", "rssi": -72, "elapsed_ns": 50000999999},
+        {"sensor_id": "sensor 02", "rssi": -61, "elapsed_ns": 45000000000}
+      ],
+      "expected": {
+        "window_end_ms": 50000,
+        "sensors": [
+          {"sensor_id": "sensor 01", "rssi_median": -71.0, "count": 2, "age_ms": 0},
+          {"sensor_id": "sensor 02", "rssi_median": -61.0, "count": 1, "age_ms": 5000}
+        ]
+      }
+    },
+    {
+      "name": "observations just outside the window (1 ms before the start, 1 ms after the end) are dropped",
+      "end_ms": 50000,
+      "observations": [
+        {"sensor_id": "sensor 01", "rssi": -50, "elapsed_ns": 39999000000},
+        {"sensor_id": "sensor 01", "rssi": -55, "elapsed_ns": 39999999999},
+        {"sensor_id": "sensor 01", "rssi": -80, "elapsed_ns": 40000000000},
+        {"sensor_id": "sensor 01", "rssi": -45, "elapsed_ns": 50001000000},
+        {"sensor_id": "sensor 02", "rssi": -60, "elapsed_ns": 39999999999},
+        {"sensor_id": "sensor 02", "rssi": -62, "elapsed_ns": 50001000000}
+      ],
+      "expected": {
+        "window_end_ms": 50000,
+        "sensors": [
+          {"sensor_id": "sensor 01", "rssi_median": -80.0, "count": 1, "age_ms": 10000}
+        ]
+      }
+    },
+    {
+      "name": "RSSI ties: equal values are all kept and counted; same-time packets; sensors sorted by ID",
+      "end_ms": 30000,
+      "observations": [
+        {"sensor_id": "sensor 01", "rssi": -70, "elapsed_ns": 21000000000},
+        {"sensor_id": "sensor 01", "rssi": -70, "elapsed_ns": 22000000000},
+        {"sensor_id": "sensor 01", "rssi": -60, "elapsed_ns": 23000000000},
+        {"sensor_id": "sensor 01", "rssi": -80, "elapsed_ns": 24000000000},
+        {"sensor_id": "sensor 03", "rssi": -60, "elapsed_ns": 25000000000},
+        {"sensor_id": "sensor 03", "rssi": -60, "elapsed_ns": 26000000000},
+        {"sensor_id": "sensor 03", "rssi": -70, "elapsed_ns": 26000000000},
+        {"sensor_id": "sensor 02", "rssi": -65, "elapsed_ns": 27000000000},
+        {"sensor_id": "sensor 02", "rssi": -65, "elapsed_ns": 28000000000}
+      ],
+      "expected": {
+        "window_end_ms": 30000,
+        "sensors": [
+          {"sensor_id": "sensor 01", "rssi_median": -70.0, "count": 4, "age_ms": 6000},
+          {"sensor_id": "sensor 02", "rssi_median": -65.0, "count": 2, "age_ms": 2000},
+          {"sensor_id": "sensor 03", "rssi_median": -60.0, "count": 3, "age_ms": 4000}
+        ]
+      }
     }
   ],
   "sensor_id_cases": [
