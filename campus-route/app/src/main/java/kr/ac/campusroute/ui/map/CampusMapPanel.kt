@@ -80,7 +80,6 @@ fun CampusMapPanel(
     var following by remember { mutableStateOf(initiallyFollowing) }
     val fix=location.fix
     val current=fix?.let { projectWgs84(it.latitude,it.longitude,campus.originLatitude,campus.originLongitude) }
-    val outside=current?.let { !containsPoint(it,campus.boundary) } == true
     LaunchedEffect(current,location.canFollow,following) {
         if (following && location.canFollow && current != null) { center=current; pan=Offset.Zero }
     }
@@ -128,7 +127,6 @@ fun CampusMapPanel(
             } else if(location.condition==LocationCondition.DISABLED) {
                 FilledTonalButton(onClick=onOpenLocationSettings) { Text("기기 위치 켜기") }
             }
-            if(outside) Text("개신캠퍼스 밖",style=MaterialTheme.typography.labelSmall)
             if (showSensors && !show3d && sensors.isEmpty()) Text(if(loadingSensors) "센서 목록 확인 중" else "센서 목록 없음")
             MapAttribution()
         }
@@ -270,7 +268,7 @@ fun MapAttribution() {
         preferences.registerOnSharedPreferenceChangeListener(listener)
         onDispose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-    Surface(color = Color.White.copy(alpha = 0.92f)) {
+    Surface(color = Color.Transparent) {
         Row(verticalAlignment=Alignment.CenterVertically) {
             if(expanded) {
                 Text("© OpenStreetMap contributors · ODbL",

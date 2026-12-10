@@ -62,10 +62,13 @@ public final class MainActivity extends Activity {
         if (state != null) exportKind = state.getInt("exportKind", 0);
         buildUi();
         destinationHome.restoreSelection(state);
+        if(state==null && getIntent().getBooleanExtra("map_update",false)) updateMap();
+        else if(state==null && !engine.running && getIntent().getBooleanExtra("campus_home",false)) mode.setSelection(1);
         if(engine.running||getIntent().getBooleanExtra("show_collection",false))screens.setDisplayedChild(1);
         else if(state!=null)screens.setDisplayedChild(state.getBoolean("d1.collection",false)?1:0);
         io.execute(()->{try{List<PublicApi.SensorSnapshot> cached=publicApi.cachedMap();main.post(()->renderMap(cached,"캐시"));}catch(Exception ex){note("캐시 없음 · 센서 목록 새로고침을 누르세요.");}});
     }
+    private void updateMap() {if(!serverPermission(true))return;String base=url.getText().toString().trim();network.execute(()->{try{note("업데이트 완료 · "+releases.install(base));}catch(Exception e){note("업데이트 실패 · 기존 버전 유지 · "+safe(e));}});}
     private void buildUi(){
         screens=new ViewFlipper(this);
         destinationHome=new DestinationHomeView(this,()->{((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(screens.getWindowToken(),0);screens.setDisplayedChild(1);});
@@ -98,7 +101,7 @@ public final class MainActivity extends Activity {
         description=field(box,"후보 설명 (안내 경로는 선택)","");
         button(box,"동의한 세션 후보 제출",this::submitCandidate);
         button(box,"저장한 후보 · 상태 확인 및 재전송",this::showSubmissions);
-        button(box,"지도·그래프·모델 업데이트",()->{if(!serverPermission(true))return;String base=url.getText().toString().trim();network.execute(()->{try{note("업데이트 완료 · "+releases.install(base));}catch(Exception e){note("업데이트 실패 · 기존 버전 유지 · "+safe(e));}});});
+        button(box,"지도·그래프·모델 업데이트",this::updateMap);
         button(box,"이전 패키지로 복구",()->network.execute(()->{try{note("이전 버전 복구 · "+releases.rollback());}catch(Exception e){note("복구 실패 · "+safe(e));}}));
         logView=new TextView(this);box.addView(logView);
         if(engine.running){

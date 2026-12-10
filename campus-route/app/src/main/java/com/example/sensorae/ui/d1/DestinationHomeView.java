@@ -259,7 +259,10 @@ public final class DestinationHomeView extends LinearLayout {
             LinearLayout titleRow = row();
             TextView title = text(selected.name, 18, INK); title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
             titleRow.addView(title, new LayoutParams(0, -2, 1));
-            titleRow.addView(button("선택 취소", () -> { controller.clearSelection(); renderSheet(); }), new LayoutParams(-2, dp(48)));
+            Button cancel = button("선택 취소", () -> { controller.clearSelection(); renderSheet(); });
+            cancel.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+            cancel.setStateListAnimator(null);
+            titleRow.addView(cancel, new LayoutParams(-2, dp(48)));
             sheet.addView(titleRow);
             String meta = selected.category + (selected.isDemo ? " · 시험용 목적지" : "");
             addSheetText(meta, 13, GREEN, 2);
