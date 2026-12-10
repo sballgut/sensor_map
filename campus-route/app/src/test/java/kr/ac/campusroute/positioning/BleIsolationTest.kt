@@ -14,6 +14,8 @@ class BleIsolationTest {
     private val allowed = setOf(
         "app/src/main/java/kr/ac/campusroute/CampusApplication.kt",
         "app/src/main/java/com/example/sensorae/BlePositioningBridge.kt",
+        // The single UI gate: turns the bridge state into the display-only BleComparison.
+        "app/src/main/java/kr/ac/campusroute/ui/map/BleComparisonSource.kt",
     )
     private val references = Regex(
         """kr\.ac\.campusroute\.positioning|BlePositioningBridge|BlePositionTracker|BlePositionView|BleEstimate|estimateKnn|PositionRecord"""
@@ -33,11 +35,15 @@ class BleIsolationTest {
         assertEquals("BLE estimate referenced outside the comparison path", emptyList<String>(), offenders)
     }
 
+    /** The map's BLE layers (comparison and coverage) reach only the home and route-preview maps. */
+    private val mapLayers = Regex("""BleMapLayers|BleComparison|rememberBleComparison""")
+
     @Test fun guidanceLocationEntryPointsStayGpsOnly() {
         val app = File("src/main/java/kr/ac/campusroute")
-        for (path in listOf("ui/CampusViewModel.kt", "location/LiveLocationGate.kt", "sharing/RouteRecordingService.kt")) {
+        for (path in listOf("ui/CampusViewModel.kt", "location/LiveLocationGate.kt", "sharing/RouteRecordingService.kt", "ui/navigation/NavigationScreen.kt")) {
             val text = File(app, path).readText(Charsets.UTF_8)
             assertTrue("$path must not mention BLE positioning", !references.containsMatchIn(text))
+            assertTrue("$path must not receive the BLE map layers", !mapLayers.containsMatchIn(text))
         }
     }
 }

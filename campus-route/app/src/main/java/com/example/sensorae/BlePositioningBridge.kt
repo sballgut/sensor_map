@@ -68,6 +68,17 @@ class BlePositioningBridge internal constructor(
             return current.adapter.tracker.currentFor(SystemClock.elapsedRealtimeNanos(), engine.running, engine.sessionId)
         }
 
+        /**
+         * Main thread only. True while the collector runs an evaluation session, the only mode
+         * where the map shows the BLE comparison (B_TASK.md 3.2). start() writes activeMode before
+         * the volatile running flag, so running is read first.
+         */
+        @JvmStatic
+        fun evaluationRunning(): Boolean {
+            val engine = installed?.engine ?: return false
+            return engine.running && engine.activeMode == "evaluation"
+        }
+
         internal fun Observation.toWindow() =
             WindowObservation(session_id, mode, sensor_id, rssi, utc_ms, elapsed_ns)
 

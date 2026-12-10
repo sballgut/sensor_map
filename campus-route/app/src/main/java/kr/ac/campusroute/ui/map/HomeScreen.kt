@@ -18,7 +18,7 @@ import kr.ac.campusroute.ui.*
 
 /** D-1's Java search/detail UI with D-2 Compose/OpenGL map attached through its public contract. */
 @Composable
-fun HomeScreen(model: CampusViewModel, state: CampusState, location: DeviceLocationBinding, onSearch: () -> Unit = {}, onAppearance: () -> Unit = {}, showSensors: Boolean = false) {
+fun HomeScreen(model: CampusViewModel, state: CampusState, location: DeviceLocationBinding, onSearch: () -> Unit = {}, onAppearance: () -> Unit = {}, showSensors: Boolean = false, bleLayers: BleMapLayers = BleMapLayers.Off) {
     if(state.navigating) {
         Column(Modifier.fillMaxSize()) {
             CampusMapPanel(model.campus,state.route,state.destination,location.state,Modifier.weight(1f).fillMaxWidth(),
@@ -33,6 +33,7 @@ fun HomeScreen(model: CampusViewModel, state: CampusState, location: DeviceLocat
         return
     }
     val sensorsVisible by rememberUpdatedState(showSensors)
+    val layers by rememberUpdatedState(bleLayers)
     val latest by rememberUpdatedState(state)
     val binding by rememberUpdatedState(location)
     val saved = rememberSaveable { Bundle() }
@@ -56,7 +57,7 @@ fun HomeScreen(model: CampusViewModel, state: CampusState, location: DeviceLocat
                         MaterialTheme(colorScheme=theme) {
                             CampusMapPanel(model.campus,latest.route,latest.destination,binding.state,Modifier.fillMaxSize(),
                                 onDestinationSelected={ id -> if(!latest.navigating) this@host.selectDestination(id) },
-                                showSensors=sensorsVisible,onRequestLocation=binding.requestPermission,onOpenLocationSettings=binding.openSettings,permissionDenied=binding.denied,headingDegrees=binding.headingDegrees)
+                                showSensors=sensorsVisible,onRequestLocation=binding.requestPermission,onOpenLocationSettings=binding.openSettings,permissionDenied=binding.denied,headingDegrees=binding.headingDegrees,bleLayers=layers)
                         }
                     }
                 }

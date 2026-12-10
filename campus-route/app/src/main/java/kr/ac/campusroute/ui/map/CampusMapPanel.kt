@@ -49,7 +49,7 @@ fun CampusMapPanel(
     onRequestLocation: () -> Unit, onOpenLocationSettings: () -> Unit,
     permissionDenied: Boolean = false, headingDegrees: Double? = null, initiallyFollowing: Boolean = true,
     initially3d: Boolean = false, on3dChanged: (Boolean) -> Unit = {},
-    bottomOverlayInset: androidx.compose.ui.unit.Dp = 0.dp, showControls: Boolean = true, showSensors: Boolean = false
+    bottomOverlayInset: androidx.compose.ui.unit.Dp = 0.dp, showControls: Boolean = true, showSensors: Boolean = false, bleLayers: BleMapLayers = BleMapLayers.Off
 ) {
     var show3d by remember { mutableStateOf(initially3d) }
     val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
@@ -109,7 +109,7 @@ fun CampusMapPanel(
     BoxWithConstraints(modifier.clipToBounds()) {
         val statusLimit=maxHeight*.38f
         if (show3d) CampusOverview(campus,route,current,selectedDestinationId,center,zoom,pan,transform,fix?.accuracyMetres,location.canFollow,headingDegrees)
-        else CampusMap(campus,route,current,fix?.accuracyMetres,location.canFollow,selectedDestinationId,center,zoom,pan,transform,onDestinationSelected,headingDegrees, if(showSensors) sensors else emptyList())
+        else CampusMap(campus,route,current,fix?.accuracyMetres,location.canFollow,selectedDestinationId,center,zoom,pan,transform,onDestinationSelected,headingDegrees, if(showSensors) sensors else emptyList(), bleLayers.coverageOn, bleMarkerOverlay(campus,bleLayers.comparison,location))
         if(showControls) Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().horizontalScroll(rememberScrollState()).padding(6.dp), horizontalArrangement=Arrangement.spacedBy(4.dp)) {
             MapControl(if(show3d) "2D" else "3D", "2D/3D 전환") { show3d=!show3d; on3dChanged(show3d); pan=Offset.Zero }
             MapControl("내 위치", "내 위치 또는 위치 설정") {
@@ -120,8 +120,10 @@ fun CampusMapPanel(
                 }
             }
             MapControl("전체", "캠퍼스 전체 보기") { center=campus.center; pan=Offset.Zero; zoom=1f; following=false }
+            if(bleLayers.enabled && !show3d) MapControl(if(bleLayers.coverageVisible) "구역 끄기" else "수신 구역", if(bleLayers.coverageVisible) "BLE 수신 구역 표시 끄기" else "BLE 수신 구역 표시 켜기") { bleLayers.onCoverageToggle() }
         }
         Column(Modifier.align(Alignment.BottomStart).padding(bottom=bottomOverlayInset).padding(4.dp)) {
+            BleMapStatus(campus, bleLayers, show3d, location)
             if(location.condition==LocationCondition.PERMISSION_REQUIRED) {
                 FilledTonalButton(onClick=if(permissionDenied) onOpenLocationSettings else onRequestLocation) { Text(if(permissionDenied) "위치 권한 설정" else "내 위치 표시 허용") }
             } else if(location.condition==LocationCondition.DISABLED) {
@@ -160,7 +162,7 @@ fun locationMessage(state: MapLocationState, denied: Boolean = false): String {
 }
 
 @Composable
-private fun CampusMap(campus: Campus, route: Route?, current: Point?, accuracy: Double?, reliable: Boolean, selected: String?, center: Point, zoom: Float, pan: Offset, onTransform: (Offset, Float) -> Unit, onSelect: (String) -> Unit, headingDegrees: Double?, sensors: List<Pair<String, Point>>) {
+private fun CampusMap(campus: Campus, route: Route?, current: Point?, accuracy: Double?, reliable: Boolean, selected: String?, center: Point, zoom: Float, pan: Offset, onTransform: (Offset, Float) -> Unit, onSelect: (String) -> Unit, headingDegrees: Double?, sensors: List<Pair<String, Point>>, coverageOn: Boolean = false, bleOverlay: BleMapOverlay = NoBleOverlay) {
     Canvas(Modifier.fillMaxSize().clipToBounds()
         .pointerInput(Unit) { detectTransformGestures { _, move, scale, _ -> onTransform(move, scale) } }
         .pointerInput(zoom, pan, center, campus) {
@@ -180,6 +182,7 @@ private fun CampusMap(campus: Campus, route: Route?, current: Point?, accuracy: 
             drawPath(boundaryPath, Color(0xFFEEEEEE))
             drawPath(boundaryPath, Color(0xFFC6C6C6), style = Stroke(1.5.dp.toPx()))
         }
+        if (coverageOn) drawCoverage(campus, ::point)
         // Complete each layer before the next so adjoining segments have no scalloped borders.
         for ((color, width) in listOf(Color(0xFFDADADA) to 9f, Color.White to 7f)) {
             for (edge in campus.edges.filter { it.accessible }) {
@@ -251,6 +254,7 @@ private fun CampusMap(campus: Campus, route: Route?, current: Point?, accuracy: 
             drawCircle(color,8.dp.toPx(),marker)
             drawCircle(Color.White,9.dp.toPx(),marker,style=Stroke(2.dp.toPx()))
         }
+        bleOverlay(::point, scale)
     }
 }
 
