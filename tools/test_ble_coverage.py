@@ -7,16 +7,17 @@ import contextlib
 import csv
 import io
 import json
+import math
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
-from unittest import mock
 
 import ble_coverage as bc
 import ble_positioning as bp
 import ble_train as bt
+from test_ble_train import no_network
 
 REPO = Path(__file__).resolve().parents[1]
 BUNDLE = REPO / "campus-route" / "data" / "bundle"
@@ -123,7 +124,7 @@ class SampleFilterTests(unittest.TestCase):
         cases = [
             (sample(cell, TWO, gps_provider="network"), "excluded:provider_not_gps"),
             (sample(cell, TWO, gps_provider=None), "excluded:provider_missing"),
-            (sample(cell, TWO, gps_accuracy=20.01), "excluded:accuracy_missing_or_over_20m"),
+            (sample(cell, TWO, gps_accuracy=math.nextafter(20.0, math.inf)), "excluded:accuracy_missing_or_over_20m"),
             (sample(cell, TWO, gps_accuracy=None), "excluded:accuracy_missing_or_over_20m"),
             (sample(cell, TWO, gps_age_ms=2_001), "excluded:age_missing_or_over_2s"),
             (sample(cell, TWO, gps_age_ms=29_000), "excluded:age_missing_or_over_2s"),
@@ -312,9 +313,9 @@ class CliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             data, out = Path(tmp) / "data", Path(tmp) / "out"
             self.write_data(data, windows)
-            with mock.patch("urllib.request.urlopen", side_effect=AssertionError("network")), \
-                    contextlib.redirect_stdout(io.StringIO()):
+            with no_network() as attempts, contextlib.redirect_stdout(io.StringIO()):
                 code = bc.main(["--data", str(data), "--map", str(BUNDLE / "map.json"), "--output", str(out)])
+            self.assertEqual(attempts, [])
             self.assertEqual(code, 0)
             self.assertEqual(sorted(p.name for p in out.iterdir()),
                              ["cells.csv", "map.json", "summary.json", "summary.md"])

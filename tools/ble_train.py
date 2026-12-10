@@ -306,6 +306,19 @@ def session_windows(session_id: str, observations: Sequence[Mapping[str, Any]],
 
 # --- dataset ---------------------------------------------------------------------------
 
+def record_mode(item: Mapping[str, Any]) -> str | None:
+    """Mode of an observation or a scan-window sample, one rule for both.
+
+    Follows the server: validate_record accepts a string whose ``lower()`` is a
+    known mode (stored as sent, so ``Collection`` can come back), and
+    validate_window accepts only exact ``collection``/``evaluation``, which
+    ``lower()`` leaves unchanged. No stripping, as the server does not strip.
+    None when the mode is not a string.
+    """
+    value = item.get("mode")
+    return value.lower() if isinstance(value, str) else None
+
+
 @dataclass
 class Dataset:
     observations: dict[str, list[dict]]
@@ -326,7 +339,7 @@ def prepare(observations: Sequence[Mapping[str, Any]], scan_windows: Sequence[Ma
             counters["observation_excluded:duplicate_record_id"] += 1
             continue
         seen_records.add(record_id)
-        mode = str(obs.get("mode", "")).lower()
+        mode = record_mode(obs)
         if mode not in TRAINING_MODES:
             counters[f"observation_excluded:mode_{mode or 'missing'}"] += 1
             continue
@@ -356,7 +369,7 @@ def prepare(observations: Sequence[Mapping[str, Any]], scan_windows: Sequence[Ma
             counters["scan_window_excluded:duplicate_window_id"] += 1
             continue
         seen_windows.add(window_id)
-        mode = sample.get("mode")
+        mode = record_mode(sample)
         if mode not in TRAINING_MODES:
             counters[f"scan_window_excluded:mode_{mode or 'missing'}"] += 1
             continue

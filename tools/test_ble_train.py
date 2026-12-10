@@ -4,8 +4,10 @@ session/device IDs and positions); no real collection data is stored."""
 import contextlib
 import io
 import json
+import math
 import os
 from pathlib import Path
+import socket
 import sys
 import tempfile
 import unittest
@@ -17,7 +19,8 @@ import ble_train as bt
 REPO = Path(__file__).resolve().parents[1]
 BUNDLE = REPO / "campus-route" / "data" / "bundle"
 sys.path.insert(0, str(REPO / "server"))
-from api import validate_release_assets  # noqa: E402  (server/ is read-only, imported as is)
+from api import validate_record, validate_release_assets  # noqa: E402  (server/ is read-only, imported as is)
+from scan_windows import validate_window  # noqa: E402
 
 ORIGIN = bp.Origin(36.6285, 127.4565)
 SEC = 1_000_000_000
@@ -61,6 +64,31 @@ def session(sid, place, windows=3, start_ns=100 * SEC, mode="collection", scan=T
             sample.update(window_extra[index])
         samples.append(sample)
     return observations, (samples if scan else [])
+
+
+@contextlib.contextmanager
+def no_network():
+    """Refuse every socket connection and name lookup; yields the list of attempts.
+
+    Patches the socket layer itself, so any client (urllib opener, http.client,
+    create_connection) is caught, not only urllib.request.urlopen.
+    """
+    attempts: list = []
+
+    def refuse_connect(sock, address, *args, **kwargs):
+        attempts.append(("connect", address))
+        raise OSError("network blocked by test")
+
+    def refuse_lookup(host, *args, **kwargs):
+        attempts.append(("getaddrinfo", host))
+        raise OSError("network blocked by test")
+
+    with mock.patch.object(socket.socket, "connect", refuse_connect), \
+            mock.patch.object(socket.socket, "connect_ex", refuse_connect), \
+            mock.patch.object(socket, "getaddrinfo", refuse_lookup), \
+            mock.patch.object(socket, "create_connection",
+                              lambda address, *a, **k: refuse_connect(None, address)):
+        yield attempts
 
 
 def combine(*sessions):
@@ -159,12 +187,118 @@ class TruthFilterTests(unittest.TestCase):
                 self.assertTrue(all(w.truth is None for w in windows))
                 self.assertEqual(data.counters[f"window_truth_excluded:{reason}"], 2)
 
+    def test_observation_truth_boundaries(self):
+        # Age exactly 3000 ms and accuracy exactly 20 m are truth; one step past is not.
+        over_20 = math.nextafter(20.0, math.inf)
+        cases = [
+            (lambda la, lo: gps(la, lo, 3_000), None),
+            (lambda la, lo: gps(la, lo, 3_001), "age_missing_or_over_3s"),
+            (lambda la, lo: gps(la, lo, 0, accuracy=20.0), None),
+            (lambda la, lo: gps(la, lo, 0, accuracy=over_20), "accuracy_missing_or_over_20m"),
+        ]
+        for label, reason in cases:
+            with self.subTest(reason=reason, label=label(0, 0)):
+                obs, _ = session("fallback", "A", windows=2, scan=False, obs_gps=label)
+                data = bt.prepare(obs, [])
+                windows = bt.build_windows(data, ["fallback"])
+                excluded = {k: v for k, v in data.counters.items() if k.startswith("observation_truth_excluded:")}
+                if reason is None:
+                    self.assertEqual(excluded, {})
+                    # Labels at packets 101, 104, 108, 111 ... s minus the age: one
+                    # lands within 2 s of the first window end (111 s).
+                    self.assertIsNotNone(windows[0].truth)
+                else:
+                    self.assertEqual(excluded, {f"observation_truth_excluded:{reason}": len(obs)})
+                    self.assertTrue(all(w.truth is None for w in windows))
+
+    def test_scan_window_truth_boundaries(self):
+        # Scan-window label: age exactly 2000 ms and accuracy exactly 20 m are truth.
+        over_20 = math.nextafter(20.0, math.inf)
+        cases = [
+            (lambda la, lo: gps(la, lo, 2_000), None),
+            (lambda la, lo: gps(la, lo, 2_001), "age_missing_or_over_2s"),
+            (lambda la, lo: gps(la, lo, 1_000, accuracy=20.0), None),
+            (lambda la, lo: gps(la, lo, 1_000, accuracy=over_20), "accuracy_missing_or_over_20m"),
+        ]
+        for label, reason in cases:
+            with self.subTest(reason=reason, label=label(0, 0)):
+                obs, win = session("scan", "A", windows=2, window_gps=label)
+                data = bt.prepare(obs, win)
+                windows = bt.build_windows(data, ["scan"])
+                self.assertEqual([w.source for w in windows], ["scan_window"] * 2)
+                if reason is None:
+                    self.assertTrue(all(w.truth is not None for w in windows))
+                    self.assertFalse([k for k in data.counters if k.startswith("window_truth_excluded:")])
+                else:
+                    self.assertTrue(all(w.truth is None for w in windows))
+                    self.assertEqual(data.counters[f"window_truth_excluded:{reason}"], 2)
+
     def test_guidance_records_are_not_used(self):
         obs, win = session("guide", "A", mode="guidance")
         data = bt.prepare(obs, win)
         self.assertEqual(data.session_modes, {})
         self.assertEqual(data.counters["observation_excluded:mode_guidance"], len(obs))
         self.assertEqual(data.counters["scan_window_excluded:mode_guidance"], len(win))
+
+
+class ModeRuleTests(unittest.TestCase):
+    CANDIDATES = ["collection", "evaluation", "Collection", "EVALUATION", "guidance", "Guidance",
+                  " collection", "collection ", "", "walking", None, 1]
+
+    @staticmethod
+    def server_accepts(validate, item):
+        try:
+            validate(item)
+        except ValueError:
+            return False
+        return True
+
+    def pair(self, mode):
+        obs, win = session("mode-check", "A", windows=1)
+        record = dict(obs[0], raw_hex="", mode=mode, candidate_consent=True)
+        window = dict(win[0], mode=mode)
+        return record, window
+
+    def test_observations_and_scan_windows_share_one_mode_rule(self):
+        for mode in self.CANDIDATES:
+            with self.subTest(mode=mode):
+                record, window = self.pair(mode)
+                data = bt.prepare([record], [window])
+                obs_used = "mode-check" in data.observations
+                win_used = "mode-check" in data.scan_windows
+                self.assertEqual(obs_used, win_used)
+                self.assertEqual(bt.record_mode(record), bt.record_mode(window))
+
+    def test_rule_matches_the_server_checks(self):
+        # Every mode the server stores is used exactly when it is not guidance.
+        for mode in self.CANDIDATES:
+            record, window = self.pair(mode)
+            for kind, validate, item, used in (
+                    ("observation", validate_record, record,
+                     lambda d: "mode-check" in d.observations),
+                    ("scan_window", validate_window, window,
+                     lambda d: "mode-check" in d.scan_windows)):
+                if not self.server_accepts(validate, item):
+                    continue
+                with self.subTest(kind=kind, mode=mode):
+                    data = bt.prepare([item] if kind == "observation" else [],
+                                      [item] if kind == "scan_window" else [])
+                    self.assertEqual(used(data), mode.lower() != "guidance")
+        # Sanity: the server really is case-insensitive for observations only.
+        self.assertTrue(self.server_accepts(validate_record, self.pair("Collection")[0]))
+        self.assertFalse(self.server_accepts(validate_window, self.pair("Collection")[1]))
+
+    def test_mixed_case_observation_mode_is_used_and_counted_lowercase(self):
+        obs, win = session("upper", "A", windows=1, mode="Evaluation")
+        data = bt.prepare(obs, [])
+        self.assertEqual(data.session_modes, {"upper": {"evaluation"}})
+        obs, _ = session("upper", "A", windows=1, mode="GUIDANCE")
+        data = bt.prepare(obs, [])
+        self.assertEqual(data.counters["observation_excluded:mode_guidance"], len(obs))
+        obs, _ = session("bad", "A", windows=1, mode=None)
+        data = bt.prepare([dict(o, mode=1) for o in obs], [dict(w, mode=None) for w in win])
+        self.assertEqual(data.counters["observation_excluded:mode_missing"], len(obs))
+        self.assertEqual(data.counters["scan_window_excluded:mode_missing"], len(win))
 
 
 class WindowTests(unittest.TestCase):
@@ -281,11 +415,11 @@ class CliTests(unittest.TestCase):
                                                         "rows": [{"received_ms": 1, "record": r} for r in observations]})
             bt.atomic_json(data / "scan_windows.json", {"total": len(windows),
                                                         "rows": [{"received_ms": 1, "window": w} for w in windows]})
-            with mock.patch("urllib.request.urlopen", side_effect=AssertionError("network")), \
-                    contextlib.redirect_stdout(io.StringIO()):
+            with no_network() as attempts, contextlib.redirect_stdout(io.StringIO()):
                 code = bt.main(["train", "--data", str(data), "--map", str(BUNDLE / "map.json"),
                                 "--output", str(out), "--model-version", "synthetic-001",
                                 "--test-sessions", "test-a"])
+            self.assertEqual(attempts, [])
             self.assertEqual(code, 0)
             self.assertEqual(sorted(p.name for p in out.iterdir()),
                              ["model.json", "report.json", "report.md", "split.json"])
@@ -294,6 +428,18 @@ class CliTests(unittest.TestCase):
             text = (out / "report.md").read_text(encoding="utf-8")
             for label in ("오차 중앙값", "시험 세션 수", "보행 시간", "평가에 쓴 창 시간", "예측 가능 비율"):
                 self.assertIn(label, text)
+
+    def test_network_guard_catches_the_fetch_client(self):
+        # Control for no_network(): the real fetch path is stopped at the socket layer.
+        with no_network() as attempts:
+            get = bt.http_getter("http://127.0.0.1:9", "synthetic-token", timeout=1)
+            with self.assertRaises(RuntimeError):
+                get("/v1/admin/observations")
+            with self.assertRaises(OSError):
+                socket.create_connection(("127.0.0.1", 9), timeout=1)
+            with self.assertRaises(OSError):
+                socket.socket().connect(("127.0.0.1", 9))
+        self.assertGreaterEqual(len(attempts), 3)
 
     def test_help_example_keeps_token_and_data_out_of_history_and_git(self):
         text = bt.USAGE_EXAMPLE

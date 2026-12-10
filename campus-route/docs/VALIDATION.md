@@ -348,7 +348,7 @@ BLE KNN 추정기(폰), 평가 모드 비교 표시, 수신 구역 표시, PC �
 | --- | --- |
 | 통합 앱 `:app:testDebugUnitTest :app:assembleDebug :app:lintDebug` | 성공. 45개 묶음, 381개 시험, 실패·오류·건너뜀 0. lint 오류 0, 경고 31(B가 고친 파일에서 새로 생긴 경고 없음) |
 | 수집 앱 단독 `:app:testDebugUnitTest :app:assembleDebug` | 성공. 10개 묶음, 50개 시험, 실패 0. `android/` 변경 없음 |
-| `python -m unittest discover -s tools -v` (저장소 최상위) | 69개 OK(`fetch` 리다이렉트 차단 시험 포함) |
+| `python -m unittest discover -s tools -v` (저장소 최상위) | 75개 OK(`fetch` 리다이렉트 차단 시험 포함) |
 | `python3 -m unittest discover -s server -v` | 48개 OK. `server/` 변경 없음 |
 | `python -X utf8 -m unittest discover -s tools -p "test_*.py"` (campus-route) | 8개 OK |
 | `git diff --check` | 통과 |
