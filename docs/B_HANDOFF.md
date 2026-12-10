@@ -1,6 +1,6 @@
 # B(위치추정) 인계 문서 — 작성 중
 
-> 3단계(폰 연결)까지의 내용이다. 도구 실행 순서, 비교 표시·수신 구역 켜는 방법, 중앙값 규칙 등은 이후 단계에서 채운다.
+> 4단계(PC 학습·평가 도구)까지의 내용이다. 도구 실행 순서, 비교 표시·수신 구역 켜는 방법, 중앙값 규칙 등은 이후 단계에서 채운다.
 
 ## 폰 연결 (TeamBridge)
 
@@ -54,8 +54,64 @@
 - 결과 타입(`BlePositionView`)은 안내용 위치 타입(`MapLocationState`)이 아니다. 둘을 서로 바꾸는 코드도 없다.
 - `BleIsolationTest`: `positioning/`, `CampusApplication.kt`, `BlePositioningBridge.kt` 밖의 소스(android/ 포함)가 BLE 추정 코드를 참조하면 실패한다. 7단계의 비교 레이어를 더할 때는 허용 목록을 명시적으로 늘린다.
 
+## PC 학습·평가 도구 (`tools/ble_train.py`)
+
+표준 라이브러리만 쓴다(Python 3.10 이상). 저장소 최상위에서 돌린다.
+
+```powershell
+# 1. 자료 받기: 토큰은 숨긴 입력으로 받는다. 명령에 토큰을 적지 않으므로 PowerShell 기록 파일에 남지 않는다.
+#    끝나면(실패해도) 환경 변수와 변수를 지운다.
+$secure = Read-Host -AsSecureString 'ADMIN_TOKEN'
+$env:ADMIN_TOKEN = [System.Net.NetworkCredential]::new('', $secure).Password
+try {
+  python tools/ble_train.py fetch --server http://<VPN 안 서버>:8080 --output history_ble/data
+} finally {
+  Remove-Item Env:ADMIN_TOKEN
+  Remove-Variable secure
+}
+
+# 2. 학습과 평가: 받아 둔 파일만 읽는다(네트워크 없음)
+python tools/ble_train.py train --data history_ble/data --output history_ble/out `
+  --map campus-route/data/bundle/map.json --model-version team-release-002
+```
+
+> **경고**
+> - 실제 수집 자료(`observations.json`, `scan_windows.json`), `split.json`(실제 세션 ID), 실제 자료로 낸 보고서는 저장소에 넣지 않는다.
+> - `history_ble/`는 저장소 `.gitignore`의 `history_*/` 규칙으로 무시된다. 이 밖의 폴더에 쓰면 git이 무시하지 않으니 출력 폴더를 바꾸지 않는다.
+> - 실제 자료로 낸 보고서를 `docs/`에 올릴 때는 네 수치와 건수만 옮긴다. 세션 ID·기기 ID는 옮기지 않는다.
+> - 같은 내용이 `python tools/ble_train.py --help`에도 있다.
+
+- `fetch`
+  - `observations.json`, `scan_windows.json`을 쓴다. `next`가 null이 될 때까지 받는다.
+  - 받은 건수가 첫 쪽의 `total`과 다르면 멈춘다. 받는 중에 보존 기간 삭제가 있었을 수 있으니 다시 돌린다.
+  - 리다이렉트를 따라가지 않는다(토큰이 다른 곳으로 가지 않게).
+- `train`이 쓰는 파일
+  - `model.json`: 발행 묶음에 넣을 모델
+  - `report.json`, `report.md`: 네 수치, 쌍 수, 창 방식별 수, 걸러 낸 자료와 이유
+  - `split.json`: 실제 세션 ID 목록. **저장소에 넣지 않는다.**
+- 세션 분할
+  - 기본: SHA-256(session_id)의 앞 8바이트가 2^64×0.2 미만이면 시험 세션이다. 다시 돌려도 같고, 세션이 늘어도 기존 배정은 바뀌지 않는다.
+  - `--test-sessions a,b` 또는 `--test-sessions-file`로 직접 지정할 수 있다.
+  - 분할은 창을 만들기 전에 세션 단위로 한다. guidance 자료는 쓰지 않는다.
+- 정답과 창
+  - 수신 창 표본이 있는 세션: 수신 창 경계를 쓴다. 정답은 **그 창에 붙은 GPS**다(출처 `gps`, 정확도 20m 이내, 창 끝에서 2초 이내). 수신이 없던 창도 분모에 들어가게 하려는 것이다(사용자 결정).
+  - 수신 창 표본이 없는 세션: 첫 관측부터 겹치지 않는 10초 창을 만든다. 정답은 관측의 GPS(출처 `gps`, 20m, 측정 후 3초 이내) 중 창 끝에 가장 가까운 것이고, 2초 이내여야 한다. 스캔 상태를 모르므로 예측 가능 비율의 분모에는 넣지 않고 오차 쌍에만 쓴다.
+  - 창은 `[시작, 끝)` 반열린 구간으로 관측을 나눈 뒤 `build_pattern`으로 패턴을 만든다. 이웃한 창이 관측을 나눠 갖지 않는다.
+  - 학습 창 조건: 정답이 있고, 1개 이상 수신했고, 수신 창이면 스캔이 10초 내내 정상이어야 한다.
+  - 시험에서 스캔이 멈췄던 수신 창은 분모에도 쌍에도 넣지 않는다.
+- 네 수치
+  - 오차 중앙값: 위치를 낸(`valid`/`uncertain`) 시험 창의 BLE–GPS 거리 중앙값. `valid`만의 중앙값도 함께 적는다.
+  - 보행 시간: 시험 세션별 수신 창(없으면 관측) 범위의 합. 멈춘 구간과 뺀 창도 들어간다.
+    - 옆에 "평가에 쓴 창 시간"(`evaluated_window_time_s`)을 함께 적는다. 추정기에 넣어 채점한 시험 창 수 × 10초다(정상 스캔·정답 있는 수신 창과 정답 있는 관측 기준 창).
+  - 예측 가능 비율: 정상 스캔이고 `gps` 정답이 붙은 시험 수신 창 중 위치를 낸 창의 비율.
+- 한계(사용자 결정): 학습 창의 RSSI 중앙값이 `missing_rssi`와 같거나 낮아도 바꾸지 않는다. 같은 값은 KNN 규칙에서 "미수신"으로 읽히고, 더 낮은 값은 "수신"으로 남는다. 두 경우의 건수를 보고서 `limits`에 적는다.
+- 시험(`tools/test_ble_train.py`, 꾸민 자료만 쓴다)
+  - 낸 `model.json`은 `server/api.py`의 `validate_release_assets`를 import해 `campus-route/data/bundle`의 map·graph·destinations와 함께 검사한다.
+  - 앱 묶음 검사(`checkBundle`/`loadBundle`) 시험은 6단계에서 더한다.
+
 ## 문서 불일치 (고치지 않고 기록)
 - `docs/INTEGRATION.md:87`은 "TeamBridge 내부 동기화 구간에서 콜백을 호출한다"고 적었다. 실제 코드(`TeamBridge.accept`)는 모니터 밖에서 호출한다.
 
 ## 검증하지 못한 것
 - 실제 기기 동작: 실제 BLE 수신 중 추정, 묶음 설치 후 다시 읽기, 메인 스레드가 막히지 않는지. 기기가 없어 확인하지 못했고, 빌드와 JVM 단위 시험으로만 확인했다.
+- 실제 서버 자료로 한 학습과 평가: 하지 않았다. 관리자 토큰은 사용자가 직접 다루므로 `fetch`는 꾸민 응답으로만 시험했다. 실제 서버에 붙여 본 적은 없다.
