@@ -20,6 +20,8 @@ class ServerTokenStore(context: Context) {
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
         }.generateKey()
     }
+    /** Whether a token is stored for this server. Nothing is decrypted. */
+    fun has(server: String): Boolean = prefs.contains(id(server))
     fun load(server: String): String? {
         val encoded=prefs.getString(id(server),null) ?: return null
         return ServerTokenCipher.decrypt(key(),scope(server),encoded)

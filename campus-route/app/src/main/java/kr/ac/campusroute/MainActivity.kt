@@ -64,12 +64,24 @@ class MainActivity : ComponentActivity() {
                     }
                 })
                 val state by model.state.collectAsStateWithLifecycle()
+                // RF-26: one background check per app start; it is asked again when guidance ends, because a
+                // newer bundle is never installed during guidance (RF-29).
+                val guiding = state.navigating && !state.arrived
+                LaunchedEffect(guiding) { if (!guiding) app.mapUpdate.trigger() }
+                val installedBundle by app.mapUpdate.installed.collectAsStateWithLifecycle()
+                LaunchedEffect(installedBundle) {
+                    val active = app.releases.activeDirectory()
+                    if (installedBundle != null && active?.name != release?.name) {
+                        release = active
+                        android.widget.Toast.makeText(this@MainActivity, "새 지도 묶음을 받아 적용했습니다 · $installedBundle", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
                 LaunchedEffect(state.navigating,state.arrived) {
                     if ((!state.navigating || state.arrived) && RouteRecordingService.active.value!=null)
                         startService(android.content.Intent(this@MainActivity,RouteRecordingService::class.java).setAction(RouteRecordingService.STOP))
                 }
                 val location = rememberDeviceLocation()
-                LaunchedEffect(location.state) { model.updateLocation(location.state) }
+                LaunchedEffect(model, location.state) { model.updateLocation(location.state) }
                 val displayLocation=location.copy(state=kr.ac.campusroute.location.displayLocation(state.location,android.os.SystemClock.elapsedRealtime()),headingDegrees=location.headingDegrees.takeIf { state.location.canFollow })
                 val bleLayers=kr.ac.campusroute.ui.map.BleMapLayers(true,coverageVisible,{ coverageVisible=!coverageVisible },kr.ac.campusroute.ui.map.rememberBleComparison())
                 var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -96,6 +108,8 @@ class MainActivity : ComponentActivity() {
                 })
                 Surface(Modifier.fillMaxSize(), color=palette.background) {
                     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                        // A newly installed map replaces the model; screens start over on it rather than keep the old map.
+                        key(model) {
                         if(myRecords) kr.ac.campusroute.ui.shared.RouteExchangeScreen(model,state,
                             onBack={myRecords=false},onSaved={myRecords=false;tab=1},initiallyRecords=true)
                         else if (state.navigating) NavigationScreen(model,state,displayLocation) {
@@ -115,6 +129,7 @@ class MainActivity : ComponentActivity() {
                                 else SharedRoutesScreen(model,state,displayLocation)
                             }
                             CampusBottomTabs(tab) { tab=it; model.clearMessage() }
+                        }
                         }
                         if(!myRecords && !searching && !state.navigating && (tab==0 || state.departureDialog)) {
                             var expanded by remember { mutableStateOf(false) }

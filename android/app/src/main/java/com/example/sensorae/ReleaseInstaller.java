@@ -46,7 +46,7 @@ public final class ReleaseInstaller {
         synchronized (this) { ensureUnpinned(); }
         URI base = parseBase(baseUrl);
         URI manifestUri = base.resolve("v1/releases/current");
-        byte[] bytes = fetchSmall(manifestUri, MAX_MANIFEST_BYTES);
+        byte[] bytes = fetchSmall(connect(manifestUri), MAX_MANIFEST_BYTES);
         JsonObject manifest = parseObject(bytes);
         validateManifest(manifest);
         String version = manifest.get("version").getAsString();
@@ -87,6 +87,22 @@ public final class ReleaseInstaller {
 
     public synchronized String currentVersion() {
         return readPointer().current;
+    }
+
+    /**
+     * The version the server publishes now. Only the manifest is fetched, under the caller's time limit;
+     * nothing is downloaded, written or activated. Run off the UI thread.
+     */
+    public String availableVersion(String baseUrl, int timeoutMillis) throws IOException {
+        URI base = parseBase(baseUrl);
+        JsonObject manifest = parseObject(fetchSmall(connect(base.resolve("v1/releases/current"), timeoutMillis, timeoutMillis), MAX_MANIFEST_BYTES));
+        validateManifest(manifest);
+        return manifest.get("version").getAsString();
+    }
+
+    /** True while any guidance owner holds the release in place; install and rollback are refused meanwhile. */
+    public synchronized boolean guidanceActive() {
+        return !guidanceOwners.isEmpty();
     }
 
     public synchronized void setGuidanceActive(Object owner, boolean active) {
@@ -164,15 +180,15 @@ public final class ReleaseInstaller {
         } catch (IllegalArgumentException | URISyntaxException error) { throw new IOException("Invalid asset URL", error); }
     }
     private static int port(URI uri) { return uri.getPort() >= 0 ? uri.getPort() : "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80; }
-    private static HttpURLConnection connect(URI uri) throws IOException {
+    private static HttpURLConnection connect(URI uri) throws IOException { return connect(uri, 15_000, 30_000); }
+    private static HttpURLConnection connect(URI uri, int connectMillis, int readMillis) throws IOException {
         HttpURLConnection connection = (HttpURLConnection) uri.toURL().openConnection();
-        connection.setConnectTimeout(15_000); connection.setReadTimeout(30_000);
+        connection.setConnectTimeout(connectMillis); connection.setReadTimeout(readMillis);
         connection.setInstanceFollowRedirects(false); connection.setRequestMethod("GET");
         if (connection.getResponseCode() != 200) { connection.disconnect(); throw new IOException("Release download failed"); }
         return connection;
     }
-    private static byte[] fetchSmall(URI uri, int limit) throws IOException {
-        HttpURLConnection connection = connect(uri);
+    private static byte[] fetchSmall(HttpURLConnection connection, int limit) throws IOException {
         try (InputStream input = connection.getInputStream(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             byte[] buffer = new byte[8192]; int count;
             while ((count = input.read(buffer)) != -1) {
