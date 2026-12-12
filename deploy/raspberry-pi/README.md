@@ -38,7 +38,7 @@ curl --fail http://127.0.0.1:8080/health
 ## 앱과 관리 화면 연결
 
 - 서버 기본 주소: `http://<Pi의 IP>:8080`
-- 연결 확인: `http://<Pi의 IP>:8080/health` → `{"status":"ok"}`
+- 연결 확인: `http://<Pi의 IP>:8080/health` → `{"status":"ok","candidate_submission_idempotency":true}`
 - 관리 화면: `http://<Pi의 IP>:8080/admin`
 - 앱 인증에는 `APP_TOKEN`, 관리 화면에는 `ADMIN_TOKEN` 사용
 
@@ -61,7 +61,7 @@ sudo journalctl -u sensorae-server -n 40 --no-pager
 sudo systemctl restart sensorae-server
 ```
 
-백업은 서버를 중지한 뒤 `/var/lib/sensorae-server` 전체를 보관하고 다시 시작합니다. 지도/모델 배포 원본은 `ProtectHome` 제한 때문에 홈 대신 `/var/lib/sensorae-server/packages`에 두고 team04 사용자가 읽을 수 있게 설정합니다.
+DB 백업은 아래 "E 서버 운영 절차"의 `maintenance.py backup`으로 서버를 켠 채 합니다. 서버 코드를 교체하기 전에는 같은 절차대로 서버를 중지하고 코드와 `releases` 폴더도 함께 보관합니다. 지도/모델 배포 원본은 `ProtectHome` 제한 때문에 홈 대신 `/var/lib/sensorae-server/packages`에 두고 team04 사용자가 읽을 수 있게 설정합니다.
 
 기존 환경센서 수집기를 별도로 중지하고 부팅 자동 실행도 해제하려면:
 
@@ -131,6 +131,86 @@ python3 "$APP/maintenance.py" verify "$DB" "$SNAP"
 - expire는 기본 미리보기이며 건수만 출력한다. 실제 정기 삭제에는 `--apply`를 붙인다. 현재 rejected 또는 withdrawn이며 마지막 해당 상태 변경에서 30일이 지난 제출의 position_estimates와 구형 estimates를 빈 배열로 만든다. 검토 이력이 없어 만료 시점을 확인할 수 없는 행은 보존한다. 공유 경로 자체와 BLE 관측은 별개다.
 - secure_delete로 삭제되는 SQLite 셀 내용을 덮어쓰고 WAL을 잘라낸다. 읽기 작업으로 WAL 정리가 막히면 작업 종료 후 다시 실행한다. 매일 VACUUM을 하면 DB 전체 재작성과 추가 공간이 필요하고 관리자 페이징에 쓰는 rowid가 변할 수 있어 사용하지 않는다. SD 카드의 물리 잔존 데이터나 과거 백업까지 지우는 기능은 아니다.
 - 일일 백업은 전용 이름의 최근 7개만 보관한다. 매일 성공하면 삭제된 자료가 기존 백업에 최대 7일 더 남을 수 있다. 실패나 장기 정지 시 더 오래 남을 수 있다. 배포 전 사본과 PC 사본은 자동 순환 대상이 아니므로 별도 폐기한다.
+
+### 주기 학습 (KNN 모델)
+
+`server/knn/periodic.py`는 수집 모드 관측이 1000건 늘 때마다 그때까지의 관측으로 KNN 모델을 학습해 `<--out>/packet-<건수>/`에 `model.json`과 `report.json`을 만든다. 1분마다 돌리도록 만들어졌다. 관측 수가 다음 1000 단위에 닿지 않았으면 아무것도 하지 않고 끝난다. 최초 설치 스크립트와 위의 서버 교체 명령은 `knn/` 폴더를 복사하지 않으므로 따로 설치한다. 아래는 매일 백업 타이머와 같은 방식(systemd 타이머)의 설정 예시다.
+
+- 인자는 `--db`, `--map`, `--out` 세 개이고 모두 필수다. 환경 변수와 토큰은 쓰지 않는다.
+- `--map`은 `origin`과 `boundary`가 들어 있는 지도 묶음의 `map.json`이다. 저장소의 `campus-route/data/bundle/map.json`을 쓸 수 있다.
+- DB는 읽기 전용으로 연다. 쓰는 곳은 `--out` 폴더뿐이다(잠금 파일 `.lock`, 임시 폴더, `packet-<건수>/`).
+- 같은 `--out`으로 이미 돌고 있으면 새로 시작한 쪽은 바로 끝난다. **장비에서 cron 등으로 이미 돌리고 있다면 그 설정의 `--out`과 `--map` 경로를 그대로 쓰고, 한쪽만 남긴다.** `--out`을 바꾸면 이전 결과를 모르는 채로 처음부터 다시 만든다.
+- `report.json`에는 학습·시험에 쓴 세션 ID가 들어간다. `--out` 폴더는 team04만 읽게 두고 저장소에 올리지 않는다.
+- Linux 전용이다(`fcntl`). `train.py`를 같은 폴더에서 불러오므로 두 파일을 함께 두고 `python3 <폴더>/periodic.py`로 실행한다. `-I` 옵션은 쓰지 않는다.
+
+아래 경로(`/var/lib/sensorae-server/knn/`)는 예시다. 이 유닛은 저장소에서 장비에 설치해 돌려 본 것이 아니므로, 수동 실행 결과를 확인한 뒤 타이머를 켠다.
+
+`/etc/systemd/system/sensorae-knn.service`:
+
+```ini
+[Unit]
+Description=Train the SensorAE KNN model for every 1000 collection observations
+After=sensorae-server.service
+ConditionPathExists=/var/lib/sensorae-server/sensor.db
+ConditionPathExists=/var/lib/sensorae-server/knn/map.json
+
+[Service]
+Type=oneshot
+User=team04
+Group=team04
+WorkingDirectory=/opt/sensorae-server/knn
+ExecStart=/usr/bin/python3 -B /opt/sensorae-server/knn/periodic.py --db /var/lib/sensorae-server/sensor.db --map /var/lib/sensorae-server/knn/map.json --out /var/lib/sensorae-server/knn/out
+ReadWritePaths=/var/lib/sensorae-server
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+```
+
+`/etc/systemd/system/sensorae-knn.timer`:
+
+```ini
+[Unit]
+Description=SensorAE KNN training check, once per minute
+
+[Timer]
+OnCalendar=*-*-* *:*:00
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target
+```
+
+설치 순서(Bash, 저장소 최상위에서). 두 유닛 파일은 위 내용으로 먼저 만들어 둔다.
+
+```sh
+set -e
+APP=/opt/sensorae-server; KNN=/var/lib/sensorae-server/knn
+# 1. 코드와 지도 파일
+sudo install -d -m 0755 "$APP/knn"
+sudo install -m 0644 server/knn/periodic.py server/knn/train.py "$APP/knn/"
+sudo install -d -o team04 -g team04 -m 0700 "$KNN" "$KNN/out"
+sudo install -o team04 -g team04 -m 0600 campus-route/data/bundle/map.json "$KNN/map.json"
+# 2. 유닛 검사
+sudo systemd-analyze verify /etc/systemd/system/sensorae-knn.{service,timer}
+sudo systemctl daemon-reload
+# 3. 한 번 수동으로 돌려 본다. 관측이 1000건 미만이면 아무것도 만들지 않고 0으로 끝난다.
+sudo systemctl start sensorae-knn.service
+systemctl status sensorae-knn.service --no-pager
+sudo ls -l "$KNN/out"
+# 4. 문제가 없으면 타이머를 켠다
+sudo systemctl enable --now sensorae-knn.timer
+systemctl list-timers sensorae-knn.timer
+journalctl -u sensorae-knn.service -n 20 --no-pager
+```
+
+- 종료 코드 0은 정상이다(할 일이 없거나 다른 실행이 잠금을 잡고 있는 경우 포함). 1은 학습 중 오류, 2는 인자 오류다. 오류는 `journalctl -u sensorae-knn.service`에서 본다.
+- 첫 실행은 가장 최근에 채워진 1000 단위 하나만 만든다. 그다음부터는 마지막으로 만든 것의 다음 1000 단위부터 차례로 만든다.
+- 학습에 쓸 수 있는 자료가 없어 지문이 0개면 그 폴더에는 `report.json`만 남는다.
+- 한 번 실행이 1분을 넘겨도 systemd는 끝날 때까지 다음 실행을 겹쳐 시작하지 않는다.
+- 끄려면 `sudo systemctl disable --now sensorae-knn.timer`. 만든 모델을 지도 묶음에 넣어 발행하는 순서는 [B 인계 문서](../../docs/B_HANDOFF.md)에 있다.
+- 서버 코드를 교체할 때 `knn/`의 두 파일도 위 1번 명령으로 다시 복사한다.
 
 ### 주 1회 팀원 PC 복사
 
