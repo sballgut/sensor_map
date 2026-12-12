@@ -160,7 +160,8 @@ fun locationMessage(state: MapLocationState, denied: Boolean = false, zone: java
     }
     return when(state.condition) {
         LocationCondition.PERMISSION_REQUIRED -> if(denied) "위치 권한 거부됨 · 현재 위치 없음" else "위치 권한 필요 · 현재 위치 없음"
-        LocationCondition.WAITING -> if(last!=null) "현재 위치 수신 대기$last" else "현재 위치 수신 대기 · 실외에서 잠시 기다려 주세요"
+        // RF-51: until a position is received the text starts with "위치 확인 중".
+        LocationCondition.WAITING -> if(last!=null) "위치 확인 중$last" else "위치 확인 중 · 실외에서 잠시 기다려 주세요"
         LocationCondition.VALID -> "$sourceLabel · ${state.ageSeconds ?: 0}초 전$accuracy"
         LocationCondition.UNCERTAIN -> "위치 불확실${if(state.fix?.approximate==true) " (대략적 위치)" else ""}$accuracy"
         LocationCondition.STALE -> "위치 오래됨 · 최근 위치를 기다리는 중"

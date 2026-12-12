@@ -99,7 +99,7 @@ public final class DestinationHomeView extends LinearLayout {
         LayoutParams searchParams = new LayoutParams(-1, -2); searchParams.setMargins(dp(16), dp(4), dp(16), dp(4));
         addView(searchBox, searchParams);
 
-        locationStatus = text("현재 위치 수신 대기", 12, MUTED); locationStatus.setPadding(dp(20), 0, dp(20), dp(8)); addView(locationStatus);
+        locationStatus = text("위치 확인 중", 12, MUTED); locationStatus.setPadding(dp(20), 0, dp(20), dp(8)); addView(locationStatus);
 
         mapHost = new FrameLayout(context);
         mapHost.setContentDescription("개신캠퍼스 지도");

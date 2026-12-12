@@ -40,7 +40,7 @@ class LastKnownLocationTest {
         val expected=mapOf(
             LocationCondition.DISABLED to "기기 위치 서비스 꺼짐 · 위치 확인 불가 · 마지막 위치 14:03:21",
             LocationCondition.PAUSED to "위치 갱신 일시 중지 · 마지막 위치 14:03:21",
-            LocationCondition.WAITING to "현재 위치 수신 대기 · 마지막 위치 14:03:21")
+            LocationCondition.WAITING to "위치 확인 중 · 마지막 위치 14:03:21")
         for((condition,text) in expected) {
             // What the app keeps when the phone stops reporting: the gate holds the last accepted fix.
             val kept=gate.update(MapLocationState(condition))
@@ -57,7 +57,7 @@ class LastKnownLocationTest {
             LocationCondition.UNAVAILABLE to "위치 확인 불가 · 현재 위치 없음",
             LocationCondition.DISABLED to "기기 위치 서비스 꺼짐 · 실시간 위치 아님",
             LocationCondition.PAUSED to "위치 갱신 일시 중지 · 실시간 위치 아님",
-            LocationCondition.WAITING to "현재 위치 수신 대기 · 실외에서 잠시 기다려 주세요")
+            LocationCondition.WAITING to "위치 확인 중 · 실외에서 잠시 기다려 주세요")
         val gate=LiveLocationGate(36.6285,127.4565)
         for((condition,text) in expected) {
             val shown=displayLocation(gate.update(MapLocationState(condition)),50_000)

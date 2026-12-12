@@ -105,7 +105,8 @@ fun RoutePreviewScreen(model: CampusViewModel, state: CampusState, location: Dev
                     }
                 }
                 // RF-11: the faded marker on this map is the last known position; say so and when it was measured.
-                val lastPosition=location.state.lastKnown?.let { locationMessage(location.state,location.denied) }
+                // RF-51: before the first position there is no marker at all; say that it is still being found.
+                val lastPosition=previewLocationLine(location.state,location.denied)
                 if(state.message!=null || state.sharedStraightLine!=null || lastPosition!=null) {
                     Surface(Modifier.padding(horizontal=12.dp),shape=RoundedCornerShape(14.dp),color=MaterialTheme.colorScheme.surface) {
                         Column(Modifier.padding(10.dp)) {
@@ -126,6 +127,13 @@ fun RoutePreviewScreen(model: CampusViewModel, state: CampusState, location: Dev
         }
     }
 }
+
+/**
+ * The preview has no location line of its own. It gets one while the map shows the last known position instead of a
+ * current one (RF-11), and while no position has been received yet and nothing is drawn (RF-51).
+ */
+fun previewLocationLine(state: kr.ac.campusroute.location.MapLocationState, denied: Boolean = false, zone: java.util.TimeZone = java.util.TimeZone.getDefault()): String? =
+    if(state.lastKnown!=null || state.condition==kr.ac.campusroute.location.LocationCondition.WAITING) locationMessage(state,denied,zone) else null
 
 @Composable
 private fun PreviewRouteCard(title: String, metres: Double?, selected: Boolean, accent: Color, onClick: () -> Unit) {
