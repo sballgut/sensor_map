@@ -22,3 +22,25 @@ python tools/fetch_history.py --sensor 7 --start 2026-11-08 --end 2026-11-15 --m
 ```powershell
 python -m unittest discover -s tools -p 'test_history.py' -v
 ```
+
+# BLE 위치 추정 도구
+
+팀 서버에 모인 관측과 수신 창 표본으로 KNN 모델을 평가하고 수신 구역 지도를 만든다. Python 3.10 이상, 표준 라이브러리만 쓴다. 실제 자료로 돌리는 전체 순서와 주의할 점은 [B 인계 문서](../docs/B_HANDOFF.md)에 있다.
+
+| 파일 | 하는 일 |
+|---|---|
+| `ble_train.py fetch` | 팀 서버에서 관측과 수신 창 표본을 받아 폴더에 저장한다. 관리자 토큰은 환경 변수 `ADMIN_TOKEN`으로만 준다 |
+| `ble_train.py train` | 받은 자료를 세션 단위로 학습용과 시험용으로 나눠 `model.json`을 만들고 시험 세션으로 오차를 계산한다 |
+| `ble_train.py evaluate-server-model` | 서버의 주기 학습(`server/knn/periodic.py`)이 만든 모델을 같은 시험 세션으로 평가한다 |
+| `ble_coverage.py` | 수신 창 표본으로 25m 격자의 수신 구역을 판정해 지도 파일(`map.json`)의 `coverage`로 낸다 |
+| `ble_positioning.py` | 앱과 같은 규칙의 KNN 추정과 RSSI 패턴 계산. 다른 도구와 시험이 불러 쓴다 |
+| `make_b_bundle_fixture.py` | 시험용으로 꾸민 지도 묶음을 만든다. 실제 자료가 아니다 |
+| `fixtures/` | 앱(Kotlin)과 도구(Python)가 같은 결과를 내는지 대조하는 꾸민 사례 |
+
+받은 자료와 평가 결과에는 실제 세션 ID가 들어간다. 저장소 밖이나 `.gitignore`에 걸리는 폴더에 두고 올리지 않는다.
+
+전체 시험(네트워크 없음), 저장소 최상위에서:
+
+```powershell
+python -X utf8 -m unittest discover -s tools -v
+```

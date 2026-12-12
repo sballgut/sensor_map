@@ -1,5 +1,7 @@
 # C-2 인계 문서 (공유 경로)
 
+최종 점검 기록(2026-12-13): 아래 본문은 당시 기록이라 고치지 않았다. 지금 코드와 다른 곳은 다음과 같다. 앱은 설치된 지도 묶음을 먼저 읽고(`CampusApplication.campus()`), 앱을 켤 때 새 묶음을 확인해 받는다(`StartupMapUpdate`). 저장본 재검사는 `recheck`를 따로 부르지 않고, 새 지도로 목록을 읽을 때(`entries()` → `judgeStoredRoute`)와 안내를 시작할 때(`startShared`) 판정한다. 공유 경로의 시작점·끝점 표시는 3D 화면에도 있다(`CampusRenderer`). 접근 경로가 없을 때 방향 화살표를 그린다(`SharedStartDirection`). 안내 화면 머리말의 중간 진입 문구는 "공유 경로 안내 · 중간 진입"이다.
+
 작업 브랜치 `work/c2-shared-route`. `feature-main_app`(04afb55)에서 시작해 `work/c1-direct-start`(de278ac)를 합친 뒤, 이미 있던 공유 경로 구현을 규칙과 대조해 고쳤다. `feature-main_app`으로 합치는 일(PR)은 사람이 한다.
 
 | 커밋 | 내용 |

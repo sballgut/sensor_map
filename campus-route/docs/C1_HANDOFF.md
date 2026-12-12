@@ -1,5 +1,7 @@
 # C-1 인계 문서
 
+최종 점검 기록(2026-12-13): 아래 본문은 당시 기록이라 고치지 않았다. 지금 코드와 다른 곳은 다음과 같다. 경로의 첫 구간(현재 위치 → 보행로)은 점선으로 그린다(`hasUnmappedApproach`). 앱은 설치된 지도 묶음을 먼저 읽는다: `CampusApplication.campus()`가 `BundleCampusRepository(…, installerNames = true)`를 쓰고, `loadBundle(dir, installerNames = true)`가 `ReleaseInstaller`의 확장자 없는 파일 이름을 읽는다. `coverage`는 `Campus.coverage`에 담는다(`readCoverage`). 위치는 `PreferredLocation`이 gps와 network를 제공자별로 따로 보관해 고른다. 출발할 때의 위치도 진행과 같은 기준(5초, 30m)을 쓴다. 앱을 켤 때 새 묶음을 확인해 받는다(`StartupMapUpdate`).
+
 통합 기록(2026-12-01): 아래는 원본 C-1 인계 내용이다. 통합 앱에서는 사용자 요청에 따라 GPS 우선 선택 후 네트워크 대체 위치도 안내에 허용한다. 출발 5초/30m 검사를 추가했다. 현재 정책은 D1_D2_INTEGRATION.md를 따른다.
 
 합치기 기록(2026-12-02): `work/c1-direct-start`(de278ac)를 통합 앱에 합쳤다. 출발 계산은 그 브랜치 것을 쓰고(거리 제한 없음, 직선 연결선, 여러 보행로 시도), 보행로 30m 대기·자동 시작·취소 UI는 없앴다. 단, **건물 안 출발과 진행은 막지 않는다**(통합 앱 정책). `InsideBuilding` 결과는 없으며 건물 안에서도 같은 방식으로 경로를 만든다. 아래 본문은 이 결과에 맞게 고쳤다.
