@@ -358,3 +358,36 @@ BLE KNN 추정기(폰), 평가 모드 비교 표시, 수신 구역 표시, PC �
 - 인계 문서의 묶음 폴더 명령(학습 → 수신 구역 → 네 파일 모으기 → 발행 전 검사)을 꾸민 자료로 그대로 돌려 통과를 확인했다.
 - **미검증**: 실제 서버 자료로 한 학습·평가·수신 구역(관리자 토큰은 사용자가 직접 다룸, `fetch`는 실제 서버에 붙여 보지 않음), 실기기에서 BLE 추정·비교 표시·수신 구역 그림·버튼 배치·15초 만료·묶음 설치 후 모델 다시 읽기. 빌드 성공은 기기 동작 확인이 아니다.
 - BLE 추정 오차는 검증되지 않았다. 길 안내는 GPS만 쓴다.
+
+## 2026-12-13 최종 점검 (`work/final-check`)
+
+`feature/app-main`에서 갈라 `work/b-positioning`을 합친 뒤, 세 요구사항의 빈 곳을 채우고 문서를 정리했다. 요구사항별 판정은 [현황표](../../docs/FINAL_STATUS.md), 사람이 기기에서 볼 것은 [기기 확인 목록](../../docs/DEVICE_CHECKLIST.md)에 있다.
+
+| 단계 | 커밋 | 내용 |
+| --- | --- | --- |
+| 1 | `e8e3a07` | `work/b-positioning` 합치기. 충돌 없음 |
+| 2 | `6784052` | RF-26: 앱을 켤 때 새 지도 묶음을 한 번 확인해 받는다 |
+| 3 | `6d31599` | RF-11: 위치를 확인할 수 없을 때 마지막 위치와 그 시각을 구분해 보여 준다. 표시만 바꿨다 |
+| 4 | `91eb6b3` | RF-34: 대기 중인 제출을 "내가 기록한 경로"를 열 때 다시 보낸다 |
+| 5 | `c545487` | NRF-09: 내장 지도에서 고정한 10쌍의 경로 계산 시간을 재는 시험 |
+| 5~7 | 문서 커밋 | 현황표, 최상위 README, 문서의 어긋난 문장, 주기 학습 설치 절차, 기기 확인 목록 |
+
+마지막 상태에서 돌린 것(Windows, 한글 경로 문제로 영문 경로에 복사해 빌드):
+
+| 검증 | 결과 |
+| --- | --- |
+| 통합 앱 `:app:cleanTestDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:lintDebug` | 성공. 50개 묶음, 420개 시험, 실패·오류·건너뜀 0. lint 오류 0, 경고 31(합치기 직후와 같은 수) |
+| 수집 앱 단독 `:app:cleanTestDebugUnitTest :app:testDebugUnitTest :app:assembleDebug` | 성공. 10개 묶음, 53개 시험, 실패 0 |
+| `python -X utf8 -m unittest discover -s server -v` (저장소 최상위) | 48개 OK. `server/` 코드 변경 없음 |
+| `python -X utf8 -m unittest discover -s tools -v` (저장소 최상위) | 98개 OK. `tools/` 코드 변경 없음 |
+| `python -X utf8 -m unittest discover -s tools -p 'test_*.py'` (campus-route) | 8개 OK |
+| `git diff --check` | 통과 |
+
+시험 수의 변화(통합 앱): 합치기 직후 385 → RF-26 뒤 402 → RF-11 뒤 411 → RF-34 뒤 419 → NRF-09 뒤 420. 수집 앱: 50 → 53(RF-26의 `ReleaseInstallerTest` 3개). 기존 시험은 지우거나 고치지 않았다.
+
+- 새 시험: `StartupMapUpdateTest`(11), `StartupMapCheckServerTest`(3), `ReleaseInstallerTest`에 3개, `LastKnownLocationTest`(7), `LastKnownNotGuidanceTest`(2), `PendingResendTest`(8), `RoutePlanningTimeTest`(1).
+- `RoutePlanningTimeTest`가 이 PC에서 잰 10쌍의 계산 시간은 2.1~8.6ms였다. 폰에서 잰 값이 아니고, 화면에 경로가 그려질 때까지의 시간도 아니다. NRF-09의 기기 측정은 하지 않았다.
+- 기기 확인 목록의 NRF-12 측정 스크립트는 PC에 임시로 띄운 서버(시험용 토큰, 임시 폴더)에서 끝까지 도는 것만 확인했다. 그때의 시간은 PC 값이라 결과로 적지 않았다.
+- 자동 공개 패치(`server/deployments/20261201-gps-auto-publish.patch`)는 적용하지도 지우지도 않았다. 지금의 `server/api.py`에 맞는지만 복사본에 `patch --dry-run`으로 보았고, 세 군데 중 두 군데가 맞지 않았다.
+- **하지 않은 것**: 실제 폰이나 에뮬레이터에서의 실행, 팀 서버·VPN·관리자 토큰을 쓰는 확인, 라즈베리파이 접속과 배포, 실제 수집 자료를 쓰는 학습·평가, NRF-08·09·10·11·12·13·18·22의 측정. 이번에 고친 세 기능(RF-26, RF-11, RF-34)도 단위 시험으로만 확인했고 기기에서는 보지 않았다. 배포 문서에 더한 주기 학습용 systemd 유닛은 장비에 설치해 돌려 보지 않았다.
+- 원격에 올리지 않았다. `main`과 다른 브랜치는 건드리지 않았다.
