@@ -25,6 +25,8 @@ public final class CollectionEngine {
         return instance;
     }
     private static final ParcelUuid ENV_UUID=ParcelUuid.fromString("0000181a-0000-1000-8000-00805f9b34fb");
+    /** RF-49: both providers are asked for one update per second, as the guidance feed does. */
+    static final long LOCATION_INTERVAL_MS=1000;
     final Context context;
     final Handler main=new Handler(Looper.getMainLooper());
     final ExecutorService io=Executors.newSingleThreadExecutor();
@@ -222,7 +224,7 @@ public final class CollectionEngine {
             if(windows!=null && l.hasAccuracy())windows.fix(SystemClock.elapsedRealtimeNanos(),l.getElapsedRealtimeNanos(),
                     l.getLatitude(),l.getLongitude(),l.getAccuracy(),l.getProvider());
         }public void onProviderEnabled(String s){}public void onProviderDisabled(String s){}public void onStatusChanged(String s,int st,Bundle b){}};
-        for(String provider:new String[]{LocationManager.GPS_PROVIDER,LocationManager.NETWORK_PROVIDER})try{if(locations.isProviderEnabled(provider)){gpsRequests++;locations.requestLocationUpdates(provider,2000,0,locationListener,Looper.getMainLooper());}}catch(SecurityException|IllegalArgumentException ex){note("GPS 라벨 요청 실패 · "+safe(ex));}
+        for(String provider:new String[]{LocationManager.GPS_PROVIDER,LocationManager.NETWORK_PROVIDER})try{if(locations.isProviderEnabled(provider)){gpsRequests++;locations.requestLocationUpdates(provider,LOCATION_INTERVAL_MS,0,locationListener,Looper.getMainLooper());}}catch(SecurityException|IllegalArgumentException ex){note("GPS 라벨 요청 실패 · "+safe(ex));}
     }
     private void receive(long current,ScanResult result){
         if(!running||current!=generation||result==null||!GuidanceRecording.allowsBle(activeMode,sessionConsent))return;
