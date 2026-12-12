@@ -19,6 +19,8 @@ class CampusRenderer(private val campus: Campus, private val route: Route) : GLS
     @Volatile var userHeadingKnown = true
     @Volatile var showDestination = true
     @Volatile var userMarkerReliable = true
+    /** RF-11: the marker stands for the last known position, not a current one. Drawn hollow, with no accuracy ring or pointer. */
+    @Volatile var userMarkerLastKnown = false
     @Volatile var userAccuracyMetres: Double? = null
     private var previouslyVisible = false
     @Volatile var overview: OverviewCamera? = null
@@ -156,8 +158,9 @@ class CampusRenderer(private val campus: Campus, private val route: Route) : GLS
         box(goal.x.toFloat() + 1.3f, 3.5f, -goal.y.toFloat(), 2.5f, 1.4f, .3f, 0f, floatArrayOf(.25f,.25f,.25f,1f))
         }
         if (!showUserMarker) return
-        val markerColor = if (userMarkerReliable) blue else floatArrayOf(.48f,.48f,.48f,1f)
-        userAccuracyMetres?.let { radius ->
+        val lastKnown = userMarkerLastKnown
+        val markerColor = if (lastKnown) floatArrayOf(.62f,.62f,.62f,1f) else if (userMarkerReliable) blue else floatArrayOf(.48f,.48f,.48f,1f)
+        if (!lastKnown) userAccuracyMetres?.let { radius ->
             Matrix.setIdentityM(model,0)
             Matrix.translateM(model,0,avatarPosition.x.toFloat(),.22f,-avatarPosition.y.toFloat())
             Matrix.scaleM(model,0,radius.toFloat(),1f,radius.toFloat())
@@ -175,12 +178,14 @@ class CampusRenderer(private val campus: Campus, private val route: Route) : GLS
         glEnable(GL_BLEND)
         glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA)
         glDepthMask(false)
-        disc(2.4f,.28f,markerColor.copyOf().apply { this[3]=.10f })
-        disc(1.9f,.29f,markerColor.copyOf().apply { this[3]=.14f })
+        if (!lastKnown) {
+            disc(2.4f,.28f,markerColor.copyOf().apply { this[3]=.10f })
+            disc(1.9f,.29f,markerColor.copyOf().apply { this[3]=.14f })
+        }
         glDepthMask(true)
         glDisable(GL_BLEND)
         val white=floatArrayOf(1f,1f,1f,1f)
-        if(userHeadingKnown && userMarkerReliable) {
+        if(userHeadingKnown && userMarkerReliable && !lastKnown) {
             fun pointer(scale: Float,height: Float,color: FloatArray) {
                 Matrix.setIdentityM(model,0)
                 Matrix.translateM(model,0,ax,height,az)
@@ -192,8 +197,14 @@ class CampusRenderer(private val campus: Campus, private val route: Route) : GLS
             pointer(1f,.32f,white)
             pointer(.70f,.34f,markerColor)
         }
-        disc(1.05f,.36f,white)
-        disc(.78f,.38f,markerColor)
+        if (lastKnown) {
+            // Hollow: the reverse of the live dot's filled centre.
+            disc(1.05f,.36f,markerColor)
+            disc(.70f,.38f,white)
+        } else {
+            disc(1.05f,.36f,white)
+            disc(.78f,.38f,markerColor)
+        }
     }
     private fun makeMarkerDisc(): java.nio.FloatBuffer = buffer(
         (0 until 96).flatMap { i ->

@@ -104,11 +104,14 @@ fun RoutePreviewScreen(model: CampusViewModel, state: CampusState, location: Dev
                         }
                     }
                 }
-                if(state.message!=null || state.sharedStraightLine!=null) {
+                // RF-11: the faded marker on this map is the last known position; say so and when it was measured.
+                val lastPosition=location.state.lastKnown?.let { locationMessage(location.state,location.denied) }
+                if(state.message!=null || state.sharedStraightLine!=null || lastPosition!=null) {
                     Surface(Modifier.padding(horizontal=12.dp),shape=RoundedCornerShape(14.dp),color=MaterialTheme.colorScheme.surface) {
                         Column(Modifier.padding(10.dp)) {
                             SharedStartDirection(state,location.headingDegrees)
                             state.message?.let { Text(it,style=MaterialTheme.typography.bodySmall) }
+                            lastPosition?.let { Text(it,style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant) }
                         }
                     }
                 }

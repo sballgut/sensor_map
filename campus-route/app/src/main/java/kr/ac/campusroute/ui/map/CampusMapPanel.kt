@@ -80,6 +80,8 @@ fun CampusMapPanel(
     var following by remember { mutableStateOf(initiallyFollowing) }
     val fix=location.fix
     val current=fix?.let { projectWgs84(it.latitude,it.longitude,campus.originLatitude,campus.originLongitude) }
+    // Drawn only: the camera never follows it and nothing is planned from it.
+    val lastKnown=location.lastKnown?.let { projectWgs84(it.latitude,it.longitude,campus.originLatitude,campus.originLongitude) }
     LaunchedEffect(current,location.canFollow,following) {
         if (following && location.canFollow && current != null) { center=current; pan=Offset.Zero }
     }
@@ -108,8 +110,8 @@ fun CampusMapPanel(
     }
     BoxWithConstraints(modifier.clipToBounds()) {
         val statusLimit=maxHeight*.38f
-        if (show3d) CampusOverview(campus,route,current,selectedDestinationId,center,zoom,pan,transform,fix?.accuracyMetres,location.canFollow,headingDegrees)
-        else CampusMap(campus,route,current,fix?.accuracyMetres,location.canFollow,selectedDestinationId,center,zoom,pan,transform,onDestinationSelected,headingDegrees, if(showSensors) sensors else emptyList(), bleLayers.coverageOn, bleMarkerOverlay(campus,bleLayers.comparison,location))
+        if (show3d) CampusOverview(campus,route,current,selectedDestinationId,center,zoom,pan,transform,fix?.accuracyMetres,location.canFollow,headingDegrees,lastKnown)
+        else CampusMap(campus,route,current,fix?.accuracyMetres,location.canFollow,selectedDestinationId,center,zoom,pan,transform,onDestinationSelected,headingDegrees, if(showSensors) sensors else emptyList(), bleLayers.coverageOn, bleMarkerOverlay(campus,bleLayers.comparison,location), lastKnown)
         if(showControls) Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().horizontalScroll(rememberScrollState()).padding(6.dp), horizontalArrangement=Arrangement.spacedBy(4.dp)) {
             MapControl(if(show3d) "2D" else "3D", "2D/3D 전환") { show3d=!show3d; on3dChanged(show3d); pan=Offset.Zero }
             MapControl("내 위치", "내 위치 또는 위치 설정") {
@@ -117,6 +119,7 @@ fun CampusMapPanel(
                     location.condition==LocationCondition.PERMISSION_REQUIRED -> if(permissionDenied) onOpenLocationSettings() else onRequestLocation()
                     location.condition==LocationCondition.DISABLED -> onOpenLocationSettings()
                     current!=null -> { center=current; pan=Offset.Zero; zoom=if(show3d) 12f else 6f; following=location.canFollow }
+                    lastKnown!=null -> { center=lastKnown; pan=Offset.Zero; zoom=if(show3d) 12f else 6f; following=false }
                 }
             }
             MapControl("전체", "캠퍼스 전체 보기") { center=campus.center; pan=Offset.Zero; zoom=1f; following=false }
@@ -142,7 +145,13 @@ private fun MapControl(label: String, description: String, onClick: () -> Unit) 
     }
 }
 
-fun locationMessage(state: MapLocationState, denied: Boolean = false): String {
+/** Wall-clock time of a measurement, as shown beside the last known position. */
+fun lastFixClock(utcMs: Long, zone: java.util.TimeZone = java.util.TimeZone.getDefault()): String =
+    java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).apply { timeZone = zone }.format(java.util.Date(utcMs))
+
+fun locationMessage(state: MapLocationState, denied: Boolean = false, zone: java.util.TimeZone = java.util.TimeZone.getDefault()): String {
+    // RF-11: while the position cannot be confirmed, say when it was last measured instead of "no position".
+    val last=state.lastKnown?.let { " · 마지막 위치 ${lastFixClock(it.measuredAtUtcMs,zone)}" }
     val accuracy=state.fix?.accuracyMetres?.let { " · 정확도 반경 약 ${ceil(it).toInt()}m" }.orEmpty()
     val sourceLabel=if(state.fix?.isMock==true) "시험 위치 (Mock)" else when(state.fix?.source) {
         "gps" -> "GPS 위치"
@@ -151,18 +160,18 @@ fun locationMessage(state: MapLocationState, denied: Boolean = false): String {
     }
     return when(state.condition) {
         LocationCondition.PERMISSION_REQUIRED -> if(denied) "위치 권한 거부됨 · 현재 위치 없음" else "위치 권한 필요 · 현재 위치 없음"
-        LocationCondition.WAITING -> "현재 위치 수신 대기 · 실외에서 잠시 기다려 주세요"
+        LocationCondition.WAITING -> if(last!=null) "현재 위치 수신 대기$last" else "현재 위치 수신 대기 · 실외에서 잠시 기다려 주세요"
         LocationCondition.VALID -> "$sourceLabel · ${state.ageSeconds ?: 0}초 전$accuracy"
         LocationCondition.UNCERTAIN -> "위치 불확실${if(state.fix?.approximate==true) " (대략적 위치)" else ""}$accuracy"
         LocationCondition.STALE -> "위치 오래됨 · 최근 위치를 기다리는 중"
-        LocationCondition.DISABLED -> "기기 위치 서비스 꺼짐 · 실시간 위치 아님"
-        LocationCondition.UNAVAILABLE -> "위치 확인 불가 · 현재 위치 없음"
-        LocationCondition.PAUSED -> "위치 갱신 일시 중지 · 실시간 위치 아님"
+        LocationCondition.DISABLED -> if(last!=null) "기기 위치 서비스 꺼짐 · 위치 확인 불가$last" else "기기 위치 서비스 꺼짐 · 실시간 위치 아님"
+        LocationCondition.UNAVAILABLE -> if(last!=null) "위치 확인 불가$last" else "위치 확인 불가 · 현재 위치 없음"
+        LocationCondition.PAUSED -> if(last!=null) "위치 갱신 일시 중지$last" else "위치 갱신 일시 중지 · 실시간 위치 아님"
     }
 }
 
 @Composable
-private fun CampusMap(campus: Campus, route: Route?, current: Point?, accuracy: Double?, reliable: Boolean, selected: String?, center: Point, zoom: Float, pan: Offset, onTransform: (Offset, Float) -> Unit, onSelect: (String) -> Unit, headingDegrees: Double?, sensors: List<Pair<String, Point>>, coverageOn: Boolean = false, bleOverlay: BleMapOverlay = NoBleOverlay) {
+private fun CampusMap(campus: Campus, route: Route?, current: Point?, accuracy: Double?, reliable: Boolean, selected: String?, center: Point, zoom: Float, pan: Offset, onTransform: (Offset, Float) -> Unit, onSelect: (String) -> Unit, headingDegrees: Double?, sensors: List<Pair<String, Point>>, coverageOn: Boolean = false, bleOverlay: BleMapOverlay = NoBleOverlay, lastKnown: Point? = null) {
     Canvas(Modifier.fillMaxSize().clipToBounds()
         .pointerInput(Unit) { detectTransformGestures { _, move, scale, _ -> onTransform(move, scale) } }
         .pointerInput(zoom, pan, center, campus) {
@@ -230,6 +239,15 @@ private fun CampusMap(campus: Campus, route: Route?, current: Point?, accuracy: 
             val c = point(position)
             drawCircle(Color.DarkGray, 4.dp.toPx(), c)
             drawContext.canvas.nativeCanvas.drawText(id.takeLast(2), c.x + 6.dp.toPx(), c.y, paint)
+        }
+        // RF-11: where the phone was last located, while the current position cannot be confirmed. A faded hollow
+        // ring with no accuracy circle and no heading, so it is not taken for the live dot; it stays where it is.
+        if (current == null) lastKnown?.let { position ->
+            val marker = point(position)
+            val grey = Color(0xFF777777)
+            drawCircle(Color.White.copy(alpha=.70f), 9.dp.toPx(), marker)
+            drawCircle(grey.copy(alpha=.55f), 9.dp.toPx(), marker, style=Stroke(2.dp.toPx(), pathEffect=PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(),3.dp.toPx()))))
+            drawCircle(grey.copy(alpha=.45f), 3.dp.toPx(), marker)
         }
         current?.let { position ->
             val marker = point(position)

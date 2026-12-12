@@ -37,11 +37,14 @@ fun NavigationScreen(model: CampusViewModel, state: CampusState, location: Devic
     val routePose = routePose(route, state.travelled)
     val fix=location.state.fix
     val usable=location.state.canFollow && (fix?.accuracyMetres ?: Double.MAX_VALUE)<=kr.ac.campusroute.routing.GuidanceCriteria.VALID_FIX_MAX_ACCURACY_METRES
-    val point=fix?.let { projectWgs84(it.latitude,it.longitude,model.campus.originLatitude,model.campus.originLongitude) }
+    // RF-11: without a current position the last known one is only drawn, hollow, where it was measured. Progress,
+    // remaining distance and the instruction above still come from the guidance state alone.
+    val lastOnly=fix==null && location.state.lastKnown!=null
+    val point=(fix ?: location.state.lastKnown)?.let { projectWgs84(it.latitude,it.longitude,model.campus.originLatitude,model.campus.originLongitude) }
     val pose=routePose.copy(position=point ?: routePose.position,arrived=state.arrived,
         heading=(headingDegrees ?: fix?.bearingDegrees)?.let { Math.toRadians(it) } ?: routePose.heading)
     val context = LocalContext.current
-    val renderer = remember(route) { CampusRenderer(model.campus, route).apply { target=pose; showUserMarker=point!=null; userMarkerReliable=usable } }
+    val renderer = remember(route) { CampusRenderer(model.campus, route).apply { target=pose; showUserMarker=point!=null; userMarkerReliable=usable; userMarkerLastKnown=lastOnly } }
     val surface = remember(route, context) { GLSurfaceView(context).apply { setEGLContextClientVersion(2); setEGLConfigChooser(8, 8, 8, 8, 24, 0); preserveEGLContextOnPause = true; setRenderer(renderer) } }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(surface, lifecycle) {
@@ -60,6 +63,7 @@ fun NavigationScreen(model: CampusViewModel, state: CampusState, location: Devic
         renderer.target = pose
         renderer.showUserMarker = point != null
         renderer.userMarkerReliable = usable
+        renderer.userMarkerLastKnown = lastOnly
         renderer.userAccuracyMetres = fix?.accuracyMetres
         renderer.userHeadingKnown = location.state.canFollow && (headingDegrees != null || fix?.bearingDegrees != null)
     }

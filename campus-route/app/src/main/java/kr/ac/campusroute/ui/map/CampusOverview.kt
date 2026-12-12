@@ -19,7 +19,10 @@ import kotlin.math.max
 
 /** Real GL overview with an elevated perspective camera. Destination selection remains in the list. */
 @Composable
-fun CampusOverview(campus: Campus, route: Route?, current: Point?, selected: String?, center: Point, zoom: Float, pan: Offset, onTransform: (Offset, Float) -> Unit, accuracy: Double? = null, reliable: Boolean = true, headingDegrees: Double? = null) {
+fun CampusOverview(campus: Campus, route: Route?, current: Point?, selected: String?, center: Point, zoom: Float, pan: Offset, onTransform: (Offset, Float) -> Unit, accuracy: Double? = null, reliable: Boolean = true, headingDegrees: Double? = null, lastKnown: Point? = null) {
+    // RF-11: with no current position the last known one is drawn in its place, marked as such.
+    val shown = current ?: lastKnown
+    val lastOnly = current == null && lastKnown != null
     val context = LocalContext.current
     val destination = campus.byId.getValue(campus.destinations.firstOrNull { it.id == selected }?.nodeId ?: campus.startNodeId)
     val displayRoute = remember(route, destination) { route ?: Route(listOf(destination), 0.0) }
@@ -30,11 +33,12 @@ fun CampusOverview(campus: Campus, route: Route?, current: Point?, selected: Str
             preserveEGLContextOnPause = true
             renderer.overview = OverviewCamera(center, zoom)
             renderer.showDestination = selected != null
-            renderer.showUserMarker = current != null
+            renderer.showUserMarker = shown != null
+            renderer.userMarkerLastKnown = lastOnly
             renderer.userMarkerReliable = reliable
             renderer.userHeadingKnown = reliable && headingDegrees != null
             renderer.userAccuracyMetres = accuracy
-            renderer.target = routePose(displayRoute, 0.0).copy(position = current ?: destination.position,heading=headingDegrees?.let { Math.toRadians(it) } ?: 0.0)
+            renderer.target = routePose(displayRoute, 0.0).copy(position = shown ?: destination.position,heading=headingDegrees?.let { Math.toRadians(it) } ?: 0.0)
             setRenderer(renderer)
         }
     }
@@ -60,10 +64,11 @@ fun CampusOverview(campus: Campus, route: Route?, current: Point?, selected: Str
             val metresPerPixel = max(campus.mapHeight, campus.mapWidth * height / width) * 1.05 / (zoom * height)
             renderer.overview = OverviewCamera(Point(center.x - pan.x * metresPerPixel, center.y + pan.y * metresPerPixel / .78), zoom)
             renderer.showDestination = selected != null
-            renderer.showUserMarker = current != null
+            renderer.showUserMarker = shown != null
+            renderer.userMarkerLastKnown = lastOnly
             renderer.userMarkerReliable = reliable
             renderer.userHeadingKnown = reliable && headingDegrees != null
             renderer.userAccuracyMetres = accuracy
-            renderer.target = routePose(displayRoute, 0.0).copy(position = current ?: destination.position,heading=headingDegrees?.let { Math.toRadians(it) } ?: 0.0)
+            renderer.target = routePose(displayRoute, 0.0).copy(position = shown ?: destination.position,heading=headingDegrees?.let { Math.toRadians(it) } ?: 0.0)
         })
 }

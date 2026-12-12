@@ -17,7 +17,12 @@ data class MapFix(
     }
 }
 enum class LocationCondition { PERMISSION_REQUIRED, WAITING, VALID, UNCERTAIN, STALE, DISABLED, UNAVAILABLE, PAUSED }
-data class MapLocationState(val condition: LocationCondition, val fix: MapFix? = null, val ageSeconds: Long? = null) {
+/**
+ * [lastKnown] is for drawing only (RF-11): the last accepted measurement, kept while the current position cannot be
+ * confirmed. It is filled by [displayLocation] alone and is never a current position: [fix] stays empty beside it,
+ * so position choice, guidance progress, arrival, off-route checks and recording cannot receive it.
+ */
+data class MapLocationState(val condition: LocationCondition, val fix: MapFix? = null, val ageSeconds: Long? = null, val lastKnown: MapFix? = null) {
     val canFollow get() = condition == LocationCondition.VALID
 }
 interface LocationFeed { fun updates(): Flow<MapLocationState> }
