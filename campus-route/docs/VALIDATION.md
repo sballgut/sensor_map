@@ -391,3 +391,39 @@ BLE KNN 추정기(폰), 평가 모드 비교 표시, 수신 구역 표시, PC �
 - 자동 공개 패치(`server/deployments/20261201-gps-auto-publish.patch`)는 적용하지도 지우지도 않았다. 지금의 `server/api.py`에 맞는지만 복사본에 `patch --dry-run`으로 보았고, 세 군데 중 두 군데가 맞지 않았다.
 - **하지 않은 것**: 실제 폰이나 에뮬레이터에서의 실행, 팀 서버·VPN·관리자 토큰을 쓰는 확인, 라즈베리파이 접속과 배포, 실제 수집 자료를 쓰는 학습·평가, NRF-08·09·10·11·12·13·18·22의 측정. 이번에 고친 세 기능(RF-26, RF-11, RF-34)도 단위 시험으로만 확인했고 기기에서는 보지 않았다. 배포 문서에 더한 주기 학습용 systemd 유닛은 장비에 설치해 돌려 보지 않았다.
 - 원격에 올리지 않았다. `main`과 다른 브랜치는 건드리지 않았다.
+
+## 2026-12-13 필수 요구사항 보완 4건 (`work/final-check`)
+
+최종 점검에서 "일부"로 남은 필수 요구사항 가운데 작은 것 네 개를 고쳤다. 위치 정책, 전송 규칙, 서버, 화면 구성은 바꾸지 않았다.
+
+| 요구사항 | 커밋 | 바꾼 것 |
+| --- | --- | --- |
+| RF-49 | `6ecced6` | 수집 쪽 위치 요청 간격 2초 → 1초. `CollectionEngine.LOCATION_INTERVAL_MS` |
+| RF-51 | `67b2102` | 이번 실행에서 받아들인 위치가 없는 동안 오래된 캐시 위치나 부정확한 위치만 들어와도 "위치 확인 중"으로 보이고 점과 마지막 위치 표식을 그리지 않는다(`displayLocation`). 대기 문구가 "위치 확인 중"으로 시작한다(`locationMessage`, 홈 화면 초기 문구). 경로 미리보기에도 대기 중 같은 문구가 나온다(`previewLocationLine`) |
+| RF-20, RF-24 | `11abc92` | 안내 화면 상태 줄의 "전송 대기"에 수신 창 표본을 더하고, 서버가 거부한 관측·수신 창 표본은 "전송 실패 M건"으로 따로 보여 준다(0건이면 숨김). 문구를 만드는 부분을 `serverReach`, `transferCounts`, `navigationStatusText`로 빼냈다 |
+
+지시서와 실제 코드가 달랐던 점:
+
+- 지시서는 오래된 캐시 위치가 먼저 들어오면 "위치 확인 불가 · 마지막 위치 …"와 흐린 표식이 나온다고 했다. 실제로는 위치 게이트(`LiveLocationGate`)가 유효한 위치만 받아들이므로 표식은 그려지지 않았고, 문구만 "위치 확인 불가 · 현재 위치 없음"으로 나왔다. 그래서 표식이 아니라 표시 상태와 문구를 고쳤다.
+- "이번 실행에서 새 위치를 받았는지"는 게이트가 이미 갖고 있다(받아들인 위치가 있는지). 기준은 지시서의 "측정 10초 이내"가 아니라 게이트의 기준(측정 5초 이내, 정확도 30m 이내)이다. 처음부터 30m보다 부정확한 위치만 들어오는 동안에도 "위치 확인 중"이다.
+- 수집 화면은 관측과 수신 창의 대기·실패를 따로 보여 주고 있어 같은 문제가 없었다(`CollectionEngine.sync`). 고치지 않았다.
+
+RF-49로 달라지는 것: 관측에 붙는 위치와 수신 창 표본의 위치가 더 최근 것이 된다. 통합 앱의 이동 기록(`RouteRecordingService`)은 원래 1초라 달라지지 않는다. 수집 앱 자체의 "안내 + 기록 동의" 기록(`GuidanceRecording`)은 최소 간격으로 거르지 않으므로 기록점이 두 배로 쌓여, 제출 한도 5,000점에 닿는 시간이 약 167분에서 약 83분으로 줄어든다.
+
+문구가 바뀌어 고친 기존 시험: `LastKnownLocationTest.itRemainsWhenLocationIsSwitchedOffPausedOrWaitingAgain`, `LastKnownLocationTest.withoutAnyFixThereIsNoLastPositionAndTheTextSaysSo`의 대기 문구 기대 문자열 두 개("현재 위치 수신 대기 …" → "위치 확인 중 …"). 그 밖의 기존 시험은 고치지 않았다.
+
+| 검증 | 결과 |
+| --- | --- |
+| 통합 앱 `:app:cleanTestDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:lintDebug` | 성공. 54개 묶음, 436개 시험, 실패·오류·건너뜀 0. lint 오류 0, 경고 31(직전과 같은 수) |
+| 수집 앱 단독 `:app:cleanTestDebugUnitTest :app:testDebugUnitTest :app:assembleDebug` | 성공. 11개 묶음, 55개 시험, 실패 0 |
+| `python -X utf8 -m unittest discover -s server -v` (저장소 최상위) | 48개 OK |
+| `python -X utf8 -m unittest discover -s tools -v` (저장소 최상위) | 98개 OK |
+| `python -X utf8 -m unittest discover -s tools -p 'test_*.py'` (campus-route) | 8개 OK |
+| `git diff --check` | 통과 |
+
+시험 수의 변화: 통합 앱 420 → 436, 수집 앱 53 → 55.
+
+- 새 시험: `LocationIntervalTest`(2, 두 앱 모두에서 돈다), `FirstFixDisplayTest`(6), `FirstFixNotGuidanceTest`(2), `NavigationStatusTextTest`(6).
+- 빌드용 복사본에서만 세 규칙을 일부러 되돌려(대기 대신 확인 불가, 실패를 대기에 더하고 수신 창을 뺌, 위치 요청에 숫자 2000) 시험을 돌렸더니 새 시험 9개가 실패했다. 저장소 파일은 건드리지 않았다.
+- **하지 않은 것**: 실제 폰이나 에뮬레이터에서의 실행. 네 요구사항 모두 단위 시험으로만 확인했다. RF-49는 상수와 소스만 대조했고 실제 갱신 간격은 재지 않았다. 안내 화면이 저장소에서 건수를 읽어 오는 부분은 단위 시험이 없다. 기기에서 볼 것은 [기기 확인 목록](../../docs/DEVICE_CHECKLIST.md) 3절(3-14~3-22)과 5절(5-13)에 더했다.
+- 원격에 올리지 않았다.

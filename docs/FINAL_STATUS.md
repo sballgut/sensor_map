@@ -1,29 +1,25 @@
 # 요구사항 현황표
 
-2026-12-13, 브랜치 `work/final-check` 기준이다. 요구사항 명세의 RF-01~68과 NRF-01~22를 하나씩 코드와 시험에 대조했다.
+2026-12-13, 브랜치 `work/final-check` 기준이다. 같은 날 필수 요구사항 네 개(RF-49, RF-51, RF-20, RF-24)를 마저 고친 뒤의 상태다. 요구사항 명세의 RF-01~68과 NRF-01~22를 하나씩 코드와 시험에 대조했다.
 판정은 코드와 시험을 읽고 돌려 본 결과이고, 기기에서 본 결과가 아니다. 기기에서 볼 것은 [기기 확인 목록](DEVICE_CHECKLIST.md)에 모았다.
 
 ## 요약
 
 | 판정 | 기능(RF) | 비기능(NRF) | 합계 |
 |---|---|---|---|
-| 구현됨 | 52 | 12 | 64 |
-| 일부 | 7 | 9 | 16 |
+| 구현됨 | 56 | 12 | 68 |
+| 일부 | 3 | 9 | 12 |
 | 없음 | 0 | 1 | 1 |
 | 설계와 다름 (팀 결정) | 5 | 0 | 5 |
 | 후속 (대상 아님) | 4 | 0 | 4 |
 | 합계 | 68 | 22 | 90 |
 
-**필수 요구사항 중 구현이 끝나지 않은 것 (10개)**
+**필수 요구사항 중 구현이 끝나지 않은 것 (6개)**
 
 | ID | 판정 | 빠진 것 |
 |---|---|---|
 | RF-05 | 일부 | 기록 동의만으로는 BLE를 모으지 않고 따로 체크해야 한다. 안내 화면의 BLE 경로 확인은 기록 동의 없이도 스캔한다(저장·전송은 없음) |
 | RF-06 | 일부 | 기록에 동의한 안내에서 모은 관측에는 위치가 붙지 않는다 |
-| RF-49 | 일부 | 수집 화면 쪽 위치 요청 간격이 2초다 (길 안내 쪽은 1초) |
-| RF-51 | 일부 | 문구가 "위치 확인 중"이 아니라 "현재 위치 수신 대기"다. 오래된 캐시 위치만 있으면 첫 위치 전에도 "위치 확인 불가"가 나올 수 있다 |
-| RF-20 | 일부 | 안내 화면의 대기 건수에 수신 창 표본이 빠져 있다 |
-| RF-24 | 일부 | 안내 화면이 전송 실패 관측을 "전송 대기"에 더해 보여 준다 |
 | RF-35 | 일부 | 관리자 화면에 구간별 보기가 없다. 제출 내용을 JSON 원문으로 보여 준다 |
 | NRF-13 | 일부 | 폰과 서버의 `record_id`를 대조하는 도구가 없다. 손으로 해야 한다 |
 | NRF-19 | 일부 | 서버가 모든 인터페이스(`0.0.0.0`)에서 듣는다. VPN만 열어 두는 것은 장비의 네트워크 설정에 달려 있고 저장소에 절차가 없다 |
@@ -68,10 +64,10 @@
 
 | ID | 요약 | 판정 | 근거 | 기기 확인 | 비고 |
 |---|---|---|---|---|---|
-| RF-49 | 위치 제공자의 존재·활성화·권한을 확인하고 1초 간격 갱신을 요청한다. 인터넷 연결 여부로 요청을 바꾸지 않는다 | 일부 | 길 안내 `K/location/AndroidLocationFeed`(1000ms), 수집 `A/CollectionEngine.requestGps`(2000ms) | 안 됨 | 수집 쪽 간격이 2초다. 단위 시험 없음 |
+| RF-49 | 위치 제공자의 존재·활성화·권한을 확인하고 1초 간격 갱신을 요청한다. 인터넷 연결 여부로 요청을 바꾸지 않는다 | 구현됨 | 길 안내 `K/location/AndroidLocationFeed`(1000ms), 이동 기록 `K/sharing/RouteRecordingService`(1000ms), 수집 `A/CollectionEngine.requestGps`(`LOCATION_INTERVAL_MS` = 1000ms). 시험 `LocationIntervalTest.theIntervalIsOneSecond`, `.everyLocationRequestInTheEngineUsesTheNamedInterval` | 안 됨 | 시험은 수집 쪽 상수 값과 소스에서 그 상수를 넘기는지만 본다. 요청 자체와 실제 갱신 간격은 단위 시험이 없고 기기 확인이 필요하다 |
 | RF-50 | 받은 위치마다 출처(`gps` / `network`)를 붙여 화면, 기록, 관측에 전달한다 | 구현됨 | `K/location/AndroidLocationFeed` → `MapFix.source`, `K/ui/map/CampusMapPanel.locationMessage`, `K/sharing/RouteRecording.append`, `Observation.gps_provider`. 시험 `PreferredLocationTest`, `ScanWindowRecorderTest.providerTracksTheAcceptedFix`, `GuidanceRecordingTest.onlyNewGpsFixesBecomeOrderedSegments` | 안 됨 | 화면의 출처 문구는 위치가 유효할 때만 나온다 |
 | RF-55 ★ | 위치 선택 규칙 | 설계와 다름 (팀 결정) | `K/location/PreferredLocation.select`. 시험 `PreferredLocationTest.betterAccuracyWinsAndEqualScorePrefersGps`, `.expiredGpsFallsBackThenRecovers` | 안 됨 | GPS와 네트워크를 함께 받아 점수로 고른다. 유효 기준은 5초·30m |
-| RF-51 | 첫 위치를 받기 전에는 "위치 확인 중"을 표시하고 위치 점을 그리지 않는다. 이 동안 지도·검색·출발지 직접 선택을 쓸 수 있다 | 일부 | `K/location/DisplayLocation.displayLocation`, `locationMessage`, `K/ui/CampusViewModel.previewFromDeparture`. 시험 `CampusViewModelTest.manualDeparturePreviewsWithoutLocationAndGuidanceReplansFromRealFix`, `LastKnownLocationTest.withoutAnyFixThereIsNoLastPositionAndTheTextSaysSo` | 안 됨 | 문구가 "현재 위치 수신 대기 · 실외에서 잠시 기다려 주세요"다. 기기에 오래된 캐시 위치만 있으면 "위치 확인 불가 · 현재 위치 없음"이 먼저 나올 수 있다 |
+| RF-51 | 첫 위치를 받기 전에는 "위치 확인 중"을 표시하고 위치 점을 그리지 않는다. 이 동안 지도·검색·출발지 직접 선택을 쓸 수 있다 | 구현됨 | `K/location/DisplayLocation.displayLocation`, `K/ui/map/CampusMapPanel.locationMessage`, `K/ui/map/RoutePreviewScreen.previewLocationLine`, `K/ui/CampusViewModel.previewFromDeparture`. 시험 `FirstFixDisplayTest.anOldCachedPositionBeforeAnyNewOneStillWaitsAndDrawsNothing`, `.aPositionTooOldOrTooInaccurateToAcceptIsNotAFirstPositionEither`, `.afterOneNewPositionTheLastOneIsKeptWhenItCanNoLongerBeConfirmed`, `.waitingAgainAfterAPositionKeepsItsTimeAndStartsWithTheSameWords`, `FirstFixNotGuidanceTest.onlyAnOldPositionLeavesGuidanceWithoutOneWhileTheScreenWaits`, `.guidanceStartsAndAdvancesFromRealPositionsExactlyAsBefore` | 안 됨 | "새 위치"의 기준은 위치 게이트가 받아들인 위치(측정 5초 이내, 정확도 30m 이내)다. 그 전에는 오래된 캐시 위치나 30m보다 부정확한 위치만 들어와도 "위치 확인 중"이고 아무것도 그리지 않는다. 표시만 바꿨다 |
 | RF-10 | 위치를 유효·불확실·오래됨·확인 불가 4단계로 표시한다 | 구현됨 | `displayLocation`, `locationMessage`, `CampusMap`의 점 색. 시험 `DisplayLocationTest.boundariesAndMarkerExpiry`, `.oldAcceptedFixUsesItsOwnTimestampAndReasonsSurvive` | 안 됨 | |
 | RF-11 | 확인 불가 상태에서는 마지막 위치와 그 시각을 표시하고 위치 점을 움직이지 않는다 | 구현됨 | `displayLocation`이 채우는 `MapLocationState.lastKnown`, `locationMessage`("위치 확인 불가 · 마지막 위치 14:03:21"), 그리는 곳 `CampusMap`·`K/ui/map/CampusOverview`·`K/rendering/CampusRenderer.userMarkerLastKnown`·`K/ui/navigation/NavigationScreen`·`K/ui/map/RoutePreviewScreen`. 시험 `LastKnownLocationTest`(7개), `LastKnownNotGuidanceTest`(2개) | 안 됨 | 이번에 구현했다. 표시만 바꾼다. 위치 선택·진행·도착·이탈·기록에는 들어가지 않는다 |
 
@@ -101,11 +97,11 @@
 
 | ID | 요약 | 판정 | 근거 | 기기 확인 | 비고 |
 |---|---|---|---|---|---|
-| RF-20 | 팀 서버에 닿지 않으면 관측과 수신 창 표본을 폰에 보관하고 전송 대기 건수를 표시한다 | 일부 | `A/ObservationStore`, `A/ScanWindowStore`, `A/CollectionEngine.status`, `K/ui/navigation/NavigationServerStatus`. 시험 `BatchFailureTest.bothQueuesRetryOutagesAndOnlyRejectExplicitErrors` | 안 됨 | 안내 화면의 건수에 수신 창 표본 대기분이 없다 |
+| RF-20 | 팀 서버에 닿지 않으면 관측과 수신 창 표본을 폰에 보관하고 전송 대기 건수를 표시한다 | 구현됨 | `A/ObservationStore`, `A/ScanWindowStore`, `A/CollectionEngine.status`, `K/ui/navigation/NavigationServerStatus`의 `transferCounts`·`navigationStatusText`. 시험 `BatchFailureTest.bothQueuesRetryOutagesAndOnlyRejectExplicitErrors`, `NavigationStatusTextTest.scanWindowSamplesWaitingForTheServerAreCountedAsWaiting`, `.onlyRecordingsStillOwedToAServerAreWaiting` | 안 됨 | 안내 화면의 "전송 대기"는 관측 + 수신 창 표본 + 제출 대기·응답 미확인인 이동 기록이다. 30초마다 다시 센다. 저장소에서 건수를 읽어 오는 부분은 단위 시험이 없다 |
 | RF-21 | 수집 중에는 대기 관측을 최대 100건씩 약 30초마다 보낸다. 멈춘 뒤에는 전송 버튼으로 보낸다 | 구현됨 | `A/CollectionEngine.uploadTick`, `A/BatchUploader.uploadOnce` | 안 됨 | 단위 시험은 `BatchFailureTest`가 묶음 전송을 본다. 30초 주기는 기기 확인이 남았다 |
 | RF-22 | 서버는 한 번에 1~200건을 받아 저장하고 관측마다 결과(저장·중복·오류)를 응답한다 | 구현됨 | `server/api.py` `Store.batch`·`validate_record`. 시험 `server/test_api.py` `test_partial_ack_and_failed_parse_rssi_are_retained` | 필요 없음 | |
 | RF-23 | 같은 `record_id`가 같은 내용으로 다시 오면 저장하지 않고 중복으로 응답한다 | 구현됨 | `Store.batch`. 시험 `test_lost_ack_same_batch_and_new_batch_are_idempotent`, `test_conflicting_id_does_not_replace_original` | 필요 없음 | |
-| RF-24 | 서버가 저장 또는 중복으로 응답한 관측만 전송 완료로 표시한다. 오류로 응답한 관측은 "전송 실패"로 표시하고 다시 보내지 않는다 | 일부 | `A/BatchUploader.classify`, `Outcomes.save`. 시험 `DataLayerTest.onlyExplicitMatchingRecordAcksAreCompleted`, `.contradictoryAckKeepsRecordPending`, `ScanWindowUploadTest.onlyUnambiguousWindowAcksFromThisBatchAreApplied` | 안 됨 | 저장과 재전송 규칙은 맞다. 안내 화면(`NavigationServerStatus`)이 실패 건수를 "전송 대기"에 더한다 |
+| RF-24 | 서버가 저장 또는 중복으로 응답한 관측만 전송 완료로 표시한다. 오류로 응답한 관측은 "전송 실패"로 표시하고 다시 보내지 않는다 | 구현됨 | `A/BatchUploader.classify`, `Outcomes.save`, `K/ui/navigation/NavigationServerStatus`의 `transferCounts`·`navigationStatusText`. 시험 `DataLayerTest.onlyExplicitMatchingRecordAcksAreCompleted`, `.contradictoryAckKeepsRecordPending`, `ScanWindowUploadTest.onlyUnambiguousWindowAcksFromThisBatchAreApplied`, `NavigationStatusTextTest.refusedItemsAreNotWaitingAndAreCountedApart`, `.theLineShowsWaitingAndShowsFailedOnlyWhenThereIsAny` | 안 됨 | 안내 화면은 실패가 있을 때만 "전송 실패 M건"을 대기와 따로 보여 준다. 수집 화면은 관측과 수신 창의 대기·실패를 각각 보여 준다(`CollectionEngine.sync`) |
 | RF-58 | 서버는 수신 창 표본을 1~200건씩 받아 저장하고 건마다 결과를 응답한다. 같은 `window_id`는 중복 | 구현됨 | `Store.batch(windows=True)`, `server/scan_windows.py`. 시험 `server/test_scan_windows.py` | 필요 없음 | |
 | RF-59 | 관리자 토큰으로 요청하면 관측과 수신 창 표본을 50건씩 차례로 내려 준다 | 구현됨 | `Store._sample_page`. 시험 `test_admin_observation_paging`, `test_admin_pages_preserve_windows_and_cursor_across_uploads` | 필요 없음 | |
 
@@ -170,7 +166,7 @@
 | NRF-14 | 크기나 해시가 맞지 않는 파일은 설치하지 않는다. 기준: 손상 파일 설치 안 됨, 기존 버전 유지 | 구현됨 | `ReleaseInstaller.download`·`verifyInstalled`. 시험 `ReleaseInstallerTest.rejectsHashNotSha256`, `.rejectsOversizedAsset` | 안 됨 | 손상된 파일을 실제로 받아 거부하는 것은 기기 확인이 남았다 |
 | NRF-15 | 앱 요청과 관리자 요청은 다른 토큰으로 인증한다. 관리자 토큰은 앱에 넣지 않는다. 기준: 토큰 없음·틀린 토큰·앱 토큰 모두 401 | 구현됨 | `server/api.py` `Application.authorize`. 앱 코드에 관리자 경로 호출이 없다. 시험 `test_admin_token_cannot_be_replaced_with_app_token`, `test_errors_and_auth` | 필요 없음 | |
 | NRF-16 | 이동 기록은 동의한 안내에서만 저장·전송한다. 이름·학번을 받지 않는다. 공유 경로에 제출자 정보가 없다. 기준: 동의 없는 제출 거부 | 구현됨 | `RouteRecordBar`, `RouteRecording.payload`, 서버 `Store.candidate`. 시험 `ServerSharingTest.recordsOnlyPostConsentGpsAndSplitsGaps`, `test_candidate_requires_consent_and_same_session_evidence` | 안 됨 | |
-| NRF-17 (보통) | 안내 화면에서 위치 상태, 위치 출처, 서버 연결 상태(3종), 전송 대기 건수를 본다. 기준: 네 항목이 실제 상태와 같음 | 일부 | `NavigationScreen`, `locationMessage`, `NavigationServerStatus` | 안 됨 | 서버 상태 문구가 "서버 미설정"까지 4종이다. 출처는 위치가 유효할 때만 보인다. 대기 건수는 RF-20, RF-24의 문제를 그대로 갖는다 |
+| NRF-17 (보통) | 안내 화면에서 위치 상태, 위치 출처, 서버 연결 상태(3종), 전송 대기 건수를 본다. 기준: 네 항목이 실제 상태와 같음 | 일부 | `NavigationScreen`, `locationMessage`, `NavigationServerStatus` | 안 됨 | 서버 상태 문구가 "서버 미설정"까지 4종이다. 출처는 위치가 유효할 때만 보인다. |
 | NRF-20 | 거절·철회된 제출의 기록점은 30일 뒤 서버에서 지운다. 나머지는 프로젝트 종료 후 30일 안에 지운다. 기준: 보관 기간 도구 | 구현됨 | `server/maintenance.py` `cleanup`. 시험 `server/test_maintenance.py` | 필요 없음 | 운영 장비에 타이머를 설치했다는 기록은 없다 |
 | NRF-21 | 서버 DB를 하루 1회 백업하고 최근 7개를 보관한다. 주 1회 팀원 PC로 복사한다. 기준: 백업으로 띄운 서버의 건수가 원본과 같음 | 구현됨 | `maintenance.backup`·`verify`, `deploy/raspberry-pi/sensorae-maintenance.timer`. 시험 `test_rotation_and_verification`, `test_live_backup_and_restored_http_counts` | 필요 없음 | 주 1회 PC 복사는 사람이 한다. 운영 장비 설치 기록은 없다 |
 | NRF-22 | 기기별 GNSS 확인: 시험 기기의 모델명·Android 버전, GNSS 탑재 여부, GPS 제공자 활성화, 정밀 위치 권한을 기록한다. 데이터를 끈 상태에서 `gps`의 새 측정 시각과 좌표가 변하는지 본다. 기준: 기기별 기록 | 없음 | 기록 문서가 없다 | 안 됨 | 적을 표를 기기 확인 목록 7절에 두었다 |
