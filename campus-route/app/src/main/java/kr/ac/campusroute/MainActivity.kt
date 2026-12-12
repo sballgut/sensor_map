@@ -47,6 +47,7 @@ class MainActivity : ComponentActivity() {
             val palette = CampusPalette.entries.firstOrNull { it.id == paletteId } ?: CampusPalette.MINT
             var choosingPalette by rememberSaveable { mutableStateOf(false) }
             var showSensors by rememberSaveable { mutableStateOf(false) }
+            var coverageVisible by rememberSaveable { mutableStateOf(false) }
             MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF2166F3), background = palette.background, surface = Color.White, secondaryContainer = palette.selected, onSecondaryContainer = Color(0xFF303030), surfaceVariant = palette.background, onSurfaceVariant = Color(0xFF555555))) {
                 val app = application as CampusApplication
                 var release by remember { mutableStateOf(app.releases.activeDirectory()) }
@@ -70,6 +71,7 @@ class MainActivity : ComponentActivity() {
                 val location = rememberDeviceLocation()
                 LaunchedEffect(location.state) { model.updateLocation(location.state) }
                 val displayLocation=location.copy(state=kr.ac.campusroute.location.displayLocation(state.location,android.os.SystemClock.elapsedRealtime()),headingDegrees=location.headingDegrees.takeIf { state.location.canFollow })
+                val bleLayers=kr.ac.campusroute.ui.map.BleMapLayers(true,coverageVisible,{ coverageVisible=!coverageVisible },kr.ac.campusroute.ui.map.rememberBleComparison())
                 var tab by rememberSaveable { mutableIntStateOf(0) }
                 var searching by rememberSaveable { mutableStateOf(false) }
                 var creatingRoute by rememberSaveable { mutableStateOf(false) }
@@ -101,7 +103,7 @@ class MainActivity : ComponentActivity() {
                             HorizontalDivider(Modifier.padding(horizontal=12.dp))
                             BleRoutePanel(model,state)
                         }
-                        else if (state.departureDialog) kr.ac.campusroute.ui.map.RoutePreviewScreen(model,state,displayLocation,showSensors)
+                        else if (state.departureDialog) kr.ac.campusroute.ui.map.RoutePreviewScreen(model,state,displayLocation,showSensors,bleLayers=bleLayers)
                         else if (searching) DestinationSearchScreen(model, onBack={ searching=false;creatingRoute=false }, onSelected={
                             searching=false
                             model.select(it)
@@ -109,7 +111,7 @@ class MainActivity : ComponentActivity() {
                         })
                         else Column(Modifier.fillMaxSize()) {
                             Box(Modifier.weight(1f).fillMaxWidth()) {
-                                if(tab==0) HomeScreen(model,state,displayLocation,showSensors=showSensors,onSearch={ searching=true },onAppearance={ choosingPalette=true })
+                                if(tab==0) HomeScreen(model,state,displayLocation,showSensors=showSensors,onSearch={ searching=true },onAppearance={ choosingPalette=true },bleLayers=bleLayers)
                                 else SharedRoutesScreen(model,state,displayLocation)
                             }
                             CampusBottomTabs(tab) { tab=it; model.clearMessage() }

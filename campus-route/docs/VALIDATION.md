@@ -339,3 +339,22 @@ Android 단위 테스트 327개, 서버 단위 테스트 35개 통과. 일반 �
 2026-12-09 A 수집 연동: 통합 앱 testDebugUnitTest, assembleDebug, lintDebug 통과. 수집 앱 단독 testDebugUnitTest, assembleDebug도 통합 앱 Gradle 래퍼로 통과했다. RSSI 중앙값·유효 시간 및 지도 좌표 투영·경계 제외를 시험했다. 연결된 기기가 없어 교내 온라인 조회와 오프라인 재표시는 미검증이다.
 
 2026-12-09 지도 우상단 작업 메뉴 및 선택 취소·출처 배경 변경 후 통합 앱 단위 테스트, APK 빌드, lint 통과. 실기기 터치와 화면 배치는 미확인.
+
+## 2026-12-10 B 위치추정 (`work/b-positioning`)
+
+BLE KNN 추정기(폰), 평가 모드 비교 표시, 수신 구역 표시, PC 학습·평가 도구와 수신 구역 도구를 더했다. 상세는 [B 인계 문서](../../docs/B_HANDOFF.md).
+
+| 검증 | 결과 |
+| --- | --- |
+| 통합 앱 `:app:testDebugUnitTest :app:assembleDebug :app:lintDebug` | 성공. 44개 묶음, 385개 시험, 실패·오류·건너뜀 0. lint 오류 0, 경고 31(B가 고친 파일에서 새로 생긴 경고 없음) |
+| 수집 앱 단독 `:app:testDebugUnitTest :app:assembleDebug` | 성공. 10개 묶음, 50개 시험, 실패 0. `android/` 변경 없음 |
+| `python -m unittest discover -s tools -v` (저장소 최상위) | 98개 OK(`fetch` 리다이렉트 차단, `server/knn/train.py` 대조, `evaluate-server-model` 시험 포함) |
+| `python3 -m unittest discover -s server -v` | 48개 OK. `server/` 변경 없음 |
+| `python -X utf8 -m unittest discover -s tools -p "test_*.py"` (campus-route) | 8개 OK |
+| `git diff --check` | 통과 |
+
+- 단위 시험이 확인하는 것: 지시서의 KNN 시험 입력 세 줄(폰·PC가 같은 시험 파일 `tools/fixtures/knn_cases.synthetic.json`을 읽음), 거리 동률이면 앞선 지문, 모델 없으면 추정 안 함, 세션이 학습·시험 양쪽에 들어가지 않음, 조건 밖 정답(출처·20m·3초) 제외, 네 수신 구역, 멈춘 스캔 창 제외, 도구가 낸 `model.json`·`map.json`이 서버 `validate_release_assets`와 앱 `checkBundle`/`loadBundle`을 통과, 폰은 A의 `RssiPattern.from`으로 패턴을 만들고 공용 시험 파일의 패턴 기대값을 A의 Java와 Python이 함께 맞춤, 안내 코드가 BLE 추정을 참조하지 않음, RSSI -104~0 거르기(폰·PC가 공용 시험 파일의 같은 경우로 확인, 범위가 `server/knn/train.py`와 같음), `train.py`의 `model.json`이 KNN 파서와 발행 검사를 통과함, `evaluate-server-model`의 같은 자료 확인(`input_sha256`)과 세션 검사.
+- 시험 자료는 모두 꾸민 것이다. 단계마다 규칙을 일부러 깨 시험이 실패하는지 확인했다.
+- 인계 문서의 묶음 폴더 명령(학습 → 수신 구역 → 네 파일 모으기 → 발행 전 검사)을 꾸민 자료로 그대로 돌려 통과를 확인했다.
+- **미검증**: 실제 서버 자료로 한 학습·평가·수신 구역(관리자 토큰은 사용자가 직접 다룸, `fetch`는 실제 서버에 붙여 보지 않음), 실기기에서 BLE 추정·비교 표시·수신 구역 그림·버튼 배치·15초 만료·묶음 설치 후 모델 다시 읽기. 빌드 성공은 기기 동작 확인이 아니다.
+- BLE 추정 오차는 검증되지 않았다. 길 안내는 GPS만 쓴다.

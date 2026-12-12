@@ -59,7 +59,31 @@ internal fun readCampus(map: JsonObject, graph: JsonObject, destinations: JsonOb
     return Campus(map.needString("version"),map.needString("name"),nodes,edges,buildings,map.needPoints("boundary"),
         startNodeId=map.string("startNodeId") ?: nodes.first().id,
         destinations=destinations.needObjects("destinations").map { Destination(it.needString("id"),it.needString("name"),it.needString("nodeId")) },
-        originLatitude=origin.needNumber("latitude"),originLongitude=origin.needNumber("longitude"))
+        originLatitude=origin.needNumber("latitude"),originLongitude=origin.needNumber("longitude"),
+        coverage=readCoverage(map))
 }
+
+/**
+ * Optional `coverage` (B_TASK.md 2.6). The bundle check only checks the zone names, and
+ * coverage is a BLE display aid that must not cost the map: a shape with an unknown zone
+ * or an outline without 3 valid [latitude, longitude] points is left out, and absent or
+ * non-list coverage reads as empty (everything unsurveyed).
+ */
+internal fun readCoverage(map: JsonObject): List<CoverageZone> =
+    (map.array("coverage") ?: JsonArray()).mapNotNull { element ->
+        val shape=element.obj() ?: return@mapNotNull null
+        val level=CoverageLevel.fromJson(shape.string("zone")) ?: return@mapNotNull null
+        val points=shape.array("outline")?.map { point ->
+            val pair=point as? JsonArray
+            val latitude=pair?.takeIf { it.size()==2 }?.get(0)?.coordinate(90.0)
+            val longitude=pair?.takeIf { it.size()==2 }?.get(1)?.coordinate(180.0)
+            if(latitude==null || longitude==null) return@mapNotNull null
+            LatLon(latitude,longitude)
+        } ?: return@mapNotNull null
+        if(points.size<3) null else CoverageZone(level,points)
+    }
+
+private fun JsonElement.coordinate(limit: Double): Double? =
+    (this as? JsonPrimitive)?.takeIf { it.isNumber }?.asDouble?.takeIf { it.isFinite() && it in -limit..limit }
 
 internal fun readSingleFileCampus(bytes: ByteArray): Campus = parseJsonObject(bytes).let { readCampus(it,it,it) }

@@ -26,7 +26,7 @@ import kotlin.math.ceil
 
 /** Route geometry is calculated before guidance; preview never advances the user. */
 @Composable
-fun RoutePreviewScreen(model: CampusViewModel, state: CampusState, location: DeviceLocationBinding, showSensors: Boolean = false) {
+fun RoutePreviewScreen(model: CampusViewModel, state: CampusState, location: DeviceLocationBinding, showSensors: Boolean = false, bleLayers: BleMapLayers = BleMapLayers.Off) {
     val context=LocalContext.current
     val store=remember(context,model.campus) { SharedRouteStore(context,model.campus) }
     var routes by remember { mutableStateOf(store.entries()) }
@@ -78,7 +78,7 @@ fun RoutePreviewScreen(model: CampusViewModel, state: CampusState, location: Dev
             key(displayedRoute,mapKey) {
                 CampusMapPanel(model.campus,displayedRoute,selected?.shared?.destinationId ?: state.destination,location.state,Modifier.fillMaxSize(),
                     onDestinationSelected={},onRequestLocation=location.requestPermission,onOpenLocationSettings=location.openSettings,
-                    permissionDenied=location.denied,headingDegrees=location.headingDegrees,initiallyFollowing=!fullRoute && state.manualDepartureId==null,initially3d=show3d,on3dChanged={show3d=it},bottomOverlayInset=overlayInset,showSensors=showSensors)
+                    permissionDenied=location.denied,headingDegrees=location.headingDegrees,initiallyFollowing=!fullRoute && state.manualDepartureId==null,initially3d=show3d,on3dChanged={show3d=it},bottomOverlayInset=overlayInset,showSensors=showSensors,bleLayers=bleLayers)
             }
             if(state.planning) CircularProgressIndicator(Modifier.align(Alignment.Center))
 
