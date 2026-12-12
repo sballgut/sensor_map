@@ -39,6 +39,45 @@ class SubmissionActions(private val all: () -> List<JsonObject>, private val rea
         }
         return "내 제출 상태를 확인했습니다."
     }
+    /**
+     * Sends one record the user chose to submit. The stored body goes out unchanged, so a repeat carries the same
+     * client_submission_id, title and description and the server keeps a single submission.
+     */
+    fun submit(row: JsonObject, client: RouteServerClient): String {
+        if(row.has("candidate_id")) return "이미 제출한 기록입니다."
+        require(row["state"].asString!="rejected") { "형식 거부된 기록은 자동으로 재전송하지 않습니다." }
+        row.addProperty("state","unknown");write(row)
+        try {
+            val (candidate,status)=client.submit(row["body"].toString())
+            row.addProperty("candidate_id",candidate);row.addProperty("status",status);row.addProperty("state","submitted");write(row)
+            return "서버 제출 완료 · 관리자 공개 대기"
+        } catch(e: RouteServerException) {
+            row.addProperty("state",when(e.status) { 400,409,413 -> "rejected"; 401,404 -> "queued"; else -> "unknown" });write(row);throw e
+        }
+    }
+    /**
+     * RF-34: sends again what the user already chose to submit to this server and the server has not confirmed
+     * (waiting, or sent with no answer seen). Records never submitted, refused for their content, withdrawn or
+     * submitted to another server are left alone. Never throws: a record that cannot be sent keeps its state, and
+     * the rest are not tried once the server cannot be reached or refuses the token. Returns how many were confirmed.
+     */
+    fun resendPending(client: RouteServerClient): Int {
+        val pending=all().filter {
+            it["server"]?.asString==client.base && it["state"]?.asString in RESENDABLE && !it.has("candidate_id") && it["status"]?.asString!="withdrawn"
+        }.map { it["body"].asJsonObject["client_submission_id"].asString }
+        var confirmed=0
+        for(id in pending) {
+            val before=read(id)["state"].asString
+            try { submit(read(id),client);confirmed++ }
+            catch(e: Exception) {
+                // Only a refusal of the content is final. Anything else leaves the record as it was, to be tried again.
+                val refused=e is RouteServerException && e.status in listOf(400,409,413)
+                if(!refused) runCatching { read(id).also { it.addProperty("state",before);write(it) } }
+                if(e !is RouteServerException || e.status==401) break
+            }
+        }
+        return confirmed
+    }
     fun withdraw(id: String, client: RouteServerClient, reason: String): String? {
         val row=read(id)
         require(row["server"]?.asString==client.base && row.has("candidate_id") && row["status"]?.asString!="withdrawn") { "처음 제출한 서버에서 철회해 주세요." }
@@ -52,4 +91,5 @@ class SubmissionActions(private val all: () -> List<JsonObject>, private val rea
         write(row)
         return routeId
     }
+    private companion object { val RESENDABLE=setOf("queued","unknown") }
 }

@@ -47,17 +47,12 @@ class RecordingStore(context: Context) {
         row.addProperty("status",status);row.addProperty("state","submitted");row.remove("submission_status");row.addProperty("checked_ms",System.currentTimeMillis());write(row)
         return "서버 제출 상태: $status"
     }
-    fun send(id: String, client: RouteServerClient, title: String, description: String): String {
-        val row=prepare(id,client.base,title,description)
-        if(row.has("candidate_id")) return "이미 제출한 기록입니다."
-        require(row["state"].asString!="rejected") { "형식 거부된 기록은 자동으로 재전송하지 않습니다." }
-        row.addProperty("state","unknown");write(row)
-        try {
-            val (candidate,status)=client.submit(row["body"].toString())
-            row.addProperty("candidate_id",candidate);row.addProperty("status",status);row.addProperty("state","submitted");write(row)
-            return "서버 제출 완료 · 관리자 공개 대기"
-        } catch(e: RouteServerException) {
-            row.addProperty("state",when(e.status) { 400,409,413 -> "rejected"; 401,404 -> "queued"; else -> "unknown" });write(row);throw e
-        }
+    fun send(id: String, client: RouteServerClient, title: String, description: String): String =
+        actions().submit(prepare(id,client.base,title,description),client)
+    /** RF-34: waiting and unanswered submissions to this server go out again, then their status is read. */
+    fun resendPendingAndRefresh(client: RouteServerClient): String {
+        val resent=actions().resendPending(client)
+        val checked=refreshStatuses(client)
+        return if(resent>0) "대기 중이던 제출 ${resent}건을 다시 보냈습니다. $checked" else checked
     }
 }

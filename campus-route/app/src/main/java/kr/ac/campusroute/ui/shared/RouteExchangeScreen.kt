@@ -92,7 +92,7 @@ fun RouteExchangeScreen(model: CampusViewModel,state: CampusState,onBack:()->Uni
     }
     LaunchedEffect(tab,token,server) {
         if(tab==1 && token.isNotBlank() && !busy && (Build.VERSION.SDK_INT<37 || context.checkSelfPermission("android.permission.ACCESS_LOCAL_NETWORK")==PackageManager.PERMISSION_GRANTED)) {
-            operation { val c=client();message=withContext(Dispatchers.IO) { records.refreshStatuses(c) } }
+            operation { val c=client();message=withContext(Dispatchers.IO) { records.resendPendingAndRefresh(c) } }
         }
     }
     val entries=catalog?.routes.orEmpty().map { it.searchEntry() }
@@ -186,7 +186,7 @@ fun RouteExchangeScreen(model: CampusViewModel,state: CampusState,onBack:()->Uni
                 }
         } else {
             item(key="record-info") { Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            TextButton(enabled=!busy,onClick={if(ready()) operation { val c=client();message=withContext(Dispatchers.IO) { records.refreshStatuses(c) } }}) { Text("내 제출 새로고침") }
+            TextButton(enabled=!busy,onClick={if(ready()) operation { val c=client();message=withContext(Dispatchers.IO) { records.resendPendingAndRefresh(c) } }}) { Text("내 제출 새로고침") }
             if(rows.isEmpty()) Text("아직 저장한 경로가 없어요. 지도에서 공유 경로 만들기로 기록한 뒤 종료하면 여기에 표시됩니다.",Modifier.padding(vertical=16.dp))
             Text("실제 GPS 이동 기록만 제출합니다. 서버 접수와 관리자 공개는 별개입니다.",style=MaterialTheme.typography.bodySmall)
             } }
