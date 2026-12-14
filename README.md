@@ -1,4 +1,4 @@
-# sibal
+# sensor_map
 
 ## Campus Route 지도 앱
 
