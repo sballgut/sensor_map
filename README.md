@@ -1,4 +1,4 @@
-# sibal
+# sensor_map
 
 ## D-1 / D-2 GPS 길찾기 통합 앱
 
